@@ -8,7 +8,7 @@
 
 - 仓库内直接下载：[Tsubasa-310.29-arm64-debug.apk](Tsubasa-310.29-arm64-debug.apk)
 - 平台：Android 8.0+，arm64-v8a
-- 签名：Debug；SHA-256：`b5cefe89ab9f0a92e15b34c51589e002d49f55197ae340216ae6c3ae4b768243`
+- 签名：Debug；SHA-256：`541a2e97ce979d21bea2df043346ae23b00b724f74c86c7e8666e994f5483d64`
 
 
 ## 目录
@@ -80,7 +80,8 @@ curl -fsSL https://raw.githubusercontent.com/zihaocx/tsubasa-android/main/server
 1. 安装 `app/build/outputs/apk/debug/app-debug.apk`（或发给你的构建产物）；
 2. 打开 App，点右上角 `+` → 粘贴链接 → 导入；
 3. 选中线路，点圆形电源按钮；首次会弹出 Android VPN 授权；
-4. 弹出通知权限（Android 13+）用于显示连接中的前台服务通知。
+4. 点线路右侧的铅笔图标可以修改节点名称，保存后列表和主卡片立即更新；
+5. 弹出通知权限（Android 13+）用于显示连接中的前台服务通知。
 
 注册了 `tsubasa://import` deep link：终端/浏览器里点链接也能打开 App 并预填导入框。链接本身是明文 Base64 的 JSON，不是加密数据；App 只保存在应用私有 SharedPreferences，`allowBackup=false`，不会写日志。
 
