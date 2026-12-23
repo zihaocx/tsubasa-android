@@ -77,6 +77,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.tsubasa.android.BuildConfig
 import com.tsubasa.android.LinkInbox
 import com.tsubasa.android.R
 import com.tsubasa.android.data.ProfileStore
@@ -1102,7 +1103,7 @@ private fun FooterNote() {
         }
         Spacer(Modifier.height(4.dp))
         Text(
-            text = stringResource(R.string.footer_version),
+            text = stringResource(R.string.footer_version, BuildConfig.VERSION_NAME),
             color = InkMuted.copy(alpha = 0.65f),
             fontSize = 9.5.sp,
             letterSpacing = 0.3.sp,

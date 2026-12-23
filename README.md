@@ -6,9 +6,11 @@
 
 ## 下载 APK
 
-- 仓库内直接下载：[Tsubasa-310.29-arm64-debug.apk](Tsubasa-310.29-arm64-debug.apk)
+- **当前版本：1.0.1（versionCode 31030）**
+- 仓库内直接下载：[Tsubasa-1.0.1-arm64-debug.apk](Tsubasa-1.0.1-arm64-debug.apk)
+- GitHub Release：[v1.0.1](https://github.com/zihaocx/tsubasa-android/releases/tag/v1.0.1)
 - 平台：Android 8.0+，arm64-v8a
-- 签名：Debug；SHA-256：`cf06afa47cf60a1aba35687903542dc158f9e9f16ed8391924f0af31b80bcee7`
+- 签名：Debug；SHA-256：`52123709a573f097be604cb8113c5a7470a9074561e14d475a25b68db931cb35`
 
 
 ## 目录
@@ -87,6 +89,12 @@ curl -fsSL https://raw.githubusercontent.com/zihaocx/tsubasa-android/main/server
 注册了 `tsubasa://import` deep link：终端/浏览器里点链接也能打开 App 并预填导入框。链接本身是明文 Base64 的 JSON，不是加密数据；App 只保存在应用私有 SharedPreferences，`allowBackup=false`，不会写日志。
 
 ## 构建
+
+每次发布前先运行下面的脚本递增版本号（同时更新 `versionCode` 和语义化 `versionName`），并确保 GitHub Release tag 与 `versionName` 一致：
+
+```bash
+python3 scripts/bump-version.py
+```
 
 要求：Go 1.27.3、Android SDK（platform 37.1 / build-tools 37.0.0）、JDK 17、Gradle（wrapper 会下载）、NDK 30.x（仅重新生成 AAR 时需要）。
 
