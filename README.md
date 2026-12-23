@@ -63,6 +63,18 @@ curl -fsSL https://raw.githubusercontent.com/zihaocx/tsubasa-android/main/server
 
 链接里包含登录密码，请按敏感凭据保管。脚本不会把链接或密码打印到 systemd 日志。
 
+## 一键卸载
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/zihaocx/tsubasa-android/main/server/uninstall.sh | sudo bash
+```
+
+脚本会先优雅停止 `tsubasa-tun`（由程序自行回收 `-gateway` 设置的 NAT/转发），然后移除 systemd 服务、二进制、`/opt/tsubasa`、UDP 防火墙规则、配置 `/etc/tsubasa` 和节点链接。想保留密码/链接时用 `--keep-config`：
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/zihaocx/tsubasa-android/main/server/uninstall.sh | sudo bash -s -- --keep-config
+```
+
 ## App 使用
 
 1. 安装 `app/build/outputs/apk/debug/app-debug.apk`（或发给你的构建产物）；
