@@ -8,6 +8,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.VpnService
 import android.os.Build
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -15,6 +16,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,6 +29,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -66,6 +70,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -73,6 +78,7 @@ import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -81,6 +87,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.tsubasa.android.BuildConfig
+import com.tsubasa.android.CrashLog
 import com.tsubasa.android.LinkInbox
 import com.tsubasa.android.R
 import com.tsubasa.android.data.ProfileStore
@@ -174,6 +181,7 @@ fun AppScreen() {
     var renameTarget by remember { mutableStateOf<TunnelProfile?>(null) }
     var showSplitTunnel by remember { mutableStateOf(false) }
     var pendingConnectId by remember { mutableStateOf<String?>(null) }
+    var crashText by remember { mutableStateOf(CrashLog.last?.let(::crashSummary)) }
 
     val notificationLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -222,11 +230,12 @@ fun AppScreen() {
         }
     }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .backdrop()
-    ) {
+    Box(modifier = Modifier.fillMaxSize()) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .backdrop()
+        ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -248,6 +257,14 @@ fun AppScreen() {
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 contentPadding = PaddingValues(top = 4.dp, bottom = 28.dp),
             ) {
+                if (crashText != null) {
+                    item(key = "crash") {
+                        CrashBanner(crashText.orEmpty()) {
+                            crashText = null
+                            CrashLog.clear(context)
+                        }
+                    }
+                }
                 item(key = "hero") {
                     if (selected != null) {
                         HeroCard(
@@ -345,28 +362,29 @@ fun AppScreen() {
                 .windowInsetsPadding(WindowInsets.safeDrawing)
                 .padding(12.dp),
         )
-    }
+        }
 
-    if (showImport) {
-        ImportDialog(
-            initialText = importSeed,
-            onDismiss = { showImport = false },
-            onImport = { raw ->
-                if (raw.isBlank()) {
-                    return@ImportDialog resources.getString(R.string.empty_link)
-                }
-                try {
-                    val parsed = TunnelProfile.parseLink(raw)
-                    val saved = ProfileStore.upsert(parsed)
-                    scope.launch {
-                        snackbar.showSnackbar(resources.getString(R.string.imported, saved.name))
+        if (showImport) {
+            ImportDialog(
+                initialText = importSeed,
+                onDismiss = { showImport = false },
+                onImport = { raw ->
+                    if (raw.isBlank()) {
+                        return@ImportDialog resources.getString(R.string.empty_link)
                     }
-                    null
-                } catch (t: Throwable) {
-                    resources.getString(R.string.import_failed, t.message ?: "格式错误")
+                    try {
+                        val parsed = TunnelProfile.parseLink(raw)
+                        val saved = ProfileStore.upsert(parsed)
+                        scope.launch {
+                            snackbar.showSnackbar(resources.getString(R.string.imported, saved.name))
+                        }
+                        null
+                    } catch (t: Throwable) {
+                        resources.getString(R.string.import_failed, t.message ?: "格式错误")
+                    }
                 }
-            }
-        )
+            )
+        }
     }
 
     renameTarget?.let { target ->
@@ -1576,43 +1594,71 @@ private fun ImportDialog(
     var text by remember(initialText) { mutableStateOf(initialText) }
     var error by remember(initialText) { mutableStateOf<String?>(null) }
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = Color.White,
-        shape = RoundedCornerShape(28.dp),
-        title = {
-            Text(
-                text = stringResource(R.string.import_link),
-                color = Ink,
-                fontWeight = FontWeight.Bold,
-            )
-        },
-        text = {
-            Column {
-                OutlinedTextField(
+    BackHandler(onBack = onDismiss)
+    Surface(
+        modifier = Modifier
+            .fillMaxSize()
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = {},
+            ),
+        color = Color(0xFFF7F9FE),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .windowInsetsPadding(WindowInsets.safeDrawing)
+                .imePadding()
+                .padding(20.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = stringResource(R.string.import_link),
+                    color = Ink,
+                    fontSize = 22.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+                Spacer(Modifier.weight(1f))
+                TextButton(onClick = onDismiss) {
+                    Text(stringResource(R.string.cancel))
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .border(1.dp, SoftBorder, RoundedCornerShape(18.dp))
+                    .padding(14.dp),
+            ) {
+                BasicTextField(
                     value = text,
                     onValueChange = {
                         text = it
                         error = null
                     },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 150.dp),
-                    placeholder = { Text(stringResource(R.string.import_link_hint)) },
-                    maxLines = 8,
-                    shape = RoundedCornerShape(18.dp),
+                    modifier = Modifier.fillMaxSize(),
+                    textStyle = TextStyle(color = Ink, fontSize = 13.sp, lineHeight = 19.sp),
+                    maxLines = Int.MAX_VALUE,
+                    cursorBrush = SolidColor(Accent),
+                    decorationBox = { inner ->
+                        if (text.isEmpty()) {
+                            Text(
+                                text = stringResource(R.string.import_link_hint),
+                                color = InkMuted,
+                                fontSize = 13.sp,
+                            )
+                        }
+                        inner()
+                    },
                 )
-                if (error != null) {
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        text = error.orEmpty(),
-                        color = Danger,
-                        fontSize = 12.sp,
-                    )
-                }
             }
-        },
-        confirmButton = {
+            if (error != null) {
+                Spacer(Modifier.height(8.dp))
+                Text(text = error.orEmpty(), color = Danger, fontSize = 12.sp)
+            }
+            Spacer(Modifier.height(12.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 TextButton(
                     onClick = {
@@ -1630,7 +1676,7 @@ private fun ImportDialog(
                 ) {
                     Text(stringResource(R.string.paste))
                 }
-                Spacer(Modifier.width(4.dp))
+                Spacer(Modifier.weight(1f))
                 Button(
                     onClick = {
                         if (text.isBlank()) {
@@ -1645,11 +1691,43 @@ private fun ImportDialog(
                     Text(stringResource(R.string.import_link_action))
                 }
             }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.cancel))
+        }
+    }
+}
+
+private fun crashSummary(raw: String): String =
+    raw.lineSequence().take(30).joinToString("\n").take(3000)
+
+@Composable
+private fun CrashBanner(summary: String, onClear: () -> Unit) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        color = Color(0xFFFFF4F4),
+        border = BorderStroke(1.dp, Color(0xFFFFD6D6)),
+        shape = RoundedCornerShape(16.dp),
+    ) {
+        Column(modifier = Modifier.padding(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = "上次崩溃",
+                    color = Color(0xFF9B1C1C),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+                Spacer(Modifier.weight(1f))
+                TextButton(onClick = onClear) {
+                    Text("清除")
+                }
             }
-        },
-    )
+            Text(
+                text = summary,
+                color = Ink,
+                fontSize = 10.sp,
+                lineHeight = 14.sp,
+                fontFamily = FontFamily.Monospace,
+                maxLines = 30,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
 }
