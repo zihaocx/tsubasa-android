@@ -4,10 +4,14 @@
 # Tested target: Debian/Ubuntu VPS with systemd as root.
 # Usage:
 #   sudo bash install.sh [--host IP_OR_DOMAIN] [--port 15300]
-#                        [--name NAME] [--paths 4] [--fec|--no-fec]
+#                        [--name NAME] [--paths 1..16] [--fec|--no-fec]
 #                        [--obfs|--no-obfs] [--password PW]
 #                        [--new-password] [--wire-mtu 1452] [--tun-mtu 1380]
 #                        [--show-link] [--uninstall]
+#
+# If --paths is omitted in an interactive terminal, the script asks for the
+# parallel path count and uses 4 when Enter is pressed. Without a terminal it
+# falls back to 4; pass --paths N for non-interactive installations.
 #
 # The script downloads a pinned tsubasa release, verifies its SHA-256,
 # installs a systemd service, enables IP forwarding/NAT through tsubasa-tun's
@@ -24,6 +28,7 @@ NEW_PASSWORD=0
 FEC=1
 OBFS=1
 PATHS="4"
+PATHS_EXPLICIT=0
 WIRE_MTU="1452"
 TUN_MTU="1380"
 SHOW_LINK_ONLY=0
@@ -83,7 +88,7 @@ parse_args() {
             --port) PORT="${2:?--port 需要参数}"; shift 2 ;;
             --name) NAME="${2:?--name 需要参数}"; shift 2 ;;
             --password) PASSWORD="${2:?--password 需要参数}"; shift 2 ;;
-            --paths) PATHS="${2:?--paths 需要参数}"; shift 2 ;;
+            --paths) PATHS="${2:?--paths 需要参数}"; PATHS_EXPLICIT=1; shift 2 ;;
             --wire-mtu) WIRE_MTU="${2:?--wire-mtu 需要参数}"; shift 2 ;;
             --tun-mtu) TUN_MTU="${2:?--tun-mtu 需要参数}"; shift 2 ;;
             --fec) FEC=1; shift ;;
@@ -111,6 +116,41 @@ parse_args() {
     [ "$WIRE_MTU" -ge 576 ] && [ "$WIRE_MTU" -le 9000 ] || die "wire-mtu 超出范围"
     [ "$TUN_MTU" -ge 576 ] && [ "$TUN_MTU" -le 9000 ] || die "tun-mtu 超出范围"
     [ "$TUN_MTU" -le "$WIRE_MTU" ] || die "tun-mtu 不应大于 wire-mtu"
+}
+
+prompt_paths() {
+    if [ "$PATHS_EXPLICIT" -eq 1 ]; then
+        return 0
+    fi
+    local answer number
+    # The script itself is often read from stdin (`curl ... | sudo bash`), so
+    # ask the controlling terminal rather than consuming the piped script.
+    if ! { : </dev/tty; } 2>/dev/null; then
+        say "未检测到交互终端，并行路径数使用默认值 ${PATHS}"
+        return 0
+    fi
+    while :; do
+        printf '\n[tsubasa] 请选择并行路径数（1-16，回车默认 %s）：' "$PATHS" >/dev/tty
+        if ! IFS= read -r answer < /dev/tty; then
+            printf '\n未收到输入，使用默认值 %s\n' "$PATHS" >/dev/tty
+            return 0
+        fi
+        answer="${answer:-$PATHS}"
+        case "$answer" in
+            ''|*[!0-9]*) printf '请输入 1 到 16 之间的数字。\n' >/dev/tty; continue ;;
+        esac
+        if [ "${#answer}" -gt 2 ]; then
+            printf '范围是 1 到 16。\n' >/dev/tty
+            continue
+        fi
+        number=$((10#$answer))
+        if [ "$number" -ge 1 ] && [ "$number" -le 16 ]; then
+            PATHS="$number"
+            say "并行路径数：${PATHS}"
+            return 0
+        fi
+        printf '范围是 1 到 16。\n' >/dev/tty
+    done
 }
 
 load_existing() {
@@ -342,6 +382,7 @@ main() {
         return 0
     fi
 
+    prompt_paths
     install_deps
     load_existing
     guess_host
