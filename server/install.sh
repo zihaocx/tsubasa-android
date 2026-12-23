@@ -4,18 +4,20 @@
 # Tested target: Debian/Ubuntu VPS with systemd as root.
 # Usage:
 #   sudo bash install.sh [--host IP_OR_DOMAIN] [--port 15300]
+#                        [--port-hop 1..64 | --no-port-hop]
 #                        [--name NAME] [--paths 1..16] [--fec|--no-fec]
 #                        [--obfs|--no-obfs] [--password PW]
 #                        [--new-password] [--wire-mtu 1452] [--tun-mtu 1380]
 #                        [--show-link] [--uninstall]
 #
-# If --paths is omitted in an interactive terminal, the script asks for the
-# parallel path count and uses 4 when Enter is pressed. Without a terminal it
-# falls back to 4; pass --paths N for non-interactive installations.
+# In an interactive terminal the script asks for the node UDP port, the
+# parallel path count, and whether to enable port hopping (default off; when
+# enabled, choose 1-64 consecutive server ports). Pass --port,
+# --port-hop N / --no-port-hop and --paths N for non-interactive installs.
 #
 # The script downloads a pinned tsubasa release, verifies its SHA-256,
 # installs a systemd service, enables IP forwarding/NAT through tsubasa-tun's
-# -gateway mode, opens the UDP port on common firewalls, and prints a
+# -gateway mode, opens the UDP port(s) on common firewalls, and prints a
 # tsubasa://import/v1/<base64url> link for the Android app.
 set -euo pipefail
 
@@ -29,6 +31,10 @@ FEC=1
 OBFS=1
 PATHS="4"
 PATHS_EXPLICIT=0
+HOP=0
+HOP_PORTS="8"
+PORT_EXPLICIT=0
+HOP_EXPLICIT=0
 WIRE_MTU="1452"
 TUN_MTU="1380"
 SHOW_LINK_ONLY=0
@@ -85,7 +91,9 @@ parse_args() {
     while [ $# -gt 0 ]; do
         case "$1" in
             --host) HOST="${2:?--host 需要参数}"; shift 2 ;;
-            --port) PORT="${2:?--port 需要参数}"; shift 2 ;;
+            --port) PORT="${2:?--port 需要参数}"; PORT_EXPLICIT=1; shift 2 ;;
+            --port-hop) HOP=1; HOP_PORTS="${2:?--port-hop 需要参数}"; HOP_EXPLICIT=1; shift 2 ;;
+            --no-port-hop) HOP=0; HOP_EXPLICIT=1; shift ;;
             --name) NAME="${2:?--name 需要参数}"; shift 2 ;;
             --password) PASSWORD="${2:?--password 需要参数}"; shift 2 ;;
             --paths) PATHS="${2:?--paths 需要参数}"; PATHS_EXPLICIT=1; shift 2 ;;
@@ -99,7 +107,7 @@ parse_args() {
             --show-link) SHOW_LINK_ONLY=1; shift ;;
             --uninstall) UNINSTALL=1; shift ;;
             -h|--help)
-                sed -n '2,25p' "$0"; exit 0 ;;
+                sed -n '2,21p' "$0"; exit 0 ;;
             *) die "未知参数：$1（--help 查看用法）" ;;
         esac
     done
@@ -111,6 +119,13 @@ parse_args() {
         ''|*[!0-9]*) die "paths 必须是数字" ;;
     esac
     [ "$PATHS" -ge 1 ] && [ "$PATHS" -le 16 ] || die "paths 须在 1..16"
+    case "$HOP_PORTS" in
+        ''|*[!0-9]*) die "port-hop 必须是数字" ;;
+    esac
+    [ "$HOP_PORTS" -ge 1 ] && [ "$HOP_PORTS" -le 64 ] || die "port-hop 范围须为 1..64"
+    if [ "$HOP" -eq 1 ]; then
+        [ $((PORT + HOP_PORTS - 1)) -le 65535 ] || die "端口 ${PORT} + 跳跃范围 ${HOP_PORTS} 超过 65535"
+    fi
     case "$WIRE_MTU" in ''|*[!0-9]*) die "wire-mtu 必须是数字" ;; esac
     case "$TUN_MTU" in ''|*[!0-9]*) die "tun-mtu 必须是数字" ;; esac
     [ "$WIRE_MTU" -ge 576 ] && [ "$WIRE_MTU" -le 9000 ] || die "wire-mtu 超出范围"
@@ -151,6 +166,98 @@ prompt_paths() {
         fi
         printf '范围是 1 到 16。\n' >/dev/tty
     done
+}
+
+prompt_connection() {
+    local answer number max_hop default_hop
+    # Ask the controlling terminal, not stdin: with `curl ... | sudo bash`
+    # stdin is the script itself.
+    if ! { : </dev/tty; } 2>/dev/null; then
+        [ "$PORT_EXPLICIT" -eq 0 ] && say "未检测到交互终端，节点端口使用默认值 ${PORT}"
+        [ "$HOP_EXPLICIT" -eq 0 ] && say "未检测到交互终端，端口跳跃默认关闭"
+        return 0
+    fi
+
+    if [ "$PORT_EXPLICIT" -eq 0 ]; then
+        while :; do
+            printf '\n[tsubasa] 请选择节点 UDP 端口（1-65535，回车默认 %s）：' "$PORT" >/dev/tty
+            if ! IFS= read -r answer < /dev/tty; then
+                printf '\n未收到输入，节点端口使用默认值 %s\n' "$PORT" >/dev/tty
+                break
+            fi
+            answer="${answer//[[:space:]]/}"
+            answer="${answer:-$PORT}"
+            case "$answer" in
+                ''|*[!0-9]*) printf '请输入 1 到 65535 之间的数字。\n' >/dev/tty; continue ;;
+            esac
+            if [ "${#answer}" -gt 5 ]; then
+                printf '请输入 1 到 65535 之间的数字。\n' >/dev/tty
+                continue
+            fi
+            number=$((10#$answer))
+            if [ "$number" -lt 1 ] || [ "$number" -gt 65535 ]; then
+                printf '请输入 1 到 65535 之间的数字。\n' >/dev/tty
+                continue
+            fi
+            if [ "$HOP" -eq 1 ] && [ $((number + HOP_PORTS - 1)) -gt 65535 ]; then
+                printf '该端口加上当前跳跃范围会超过 65535，请换一个端口。\n' >/dev/tty
+                continue
+            fi
+            PORT="$number"
+            break
+        done
+    fi
+
+    if [ "$HOP_EXPLICIT" -eq 0 ]; then
+        while :; do
+            printf '\n[tsubasa] 是否启用端口跳跃？[y/N]（默认不启用，回车跳过）：' >/dev/tty
+            if ! IFS= read -r answer < /dev/tty; then
+                HOP=0
+                break
+            fi
+            answer="${answer//[[:space:]]/}"
+            case "${answer,,}" in
+                ''|n|no|0|否) HOP=0; break ;;
+                y|yes|1|是) HOP=1; break ;;
+                *) printf '请输入 y 或 n。\n' >/dev/tty ;;
+            esac
+        done
+        if [ "$HOP" -eq 1 ]; then
+            while :; do
+                max_hop=$((65536 - PORT))
+                [ "$max_hop" -gt 64 ] && max_hop=64
+                default_hop="$HOP_PORTS"
+                [ "$default_hop" -gt "$max_hop" ] && default_hop="$max_hop"
+                printf '\n[tsubasa] 端口跳跃范围（连续端口数，1-64，当前最多 %s，回车默认 %s）：' "$max_hop" "$default_hop" >/dev/tty
+                if ! IFS= read -r answer < /dev/tty; then
+                    HOP_PORTS="$default_hop"
+                    break
+                fi
+                answer="${answer//[[:space:]]/}"
+                answer="${answer:-$default_hop}"
+                case "$answer" in
+                    ''|*[!0-9]*) printf '请输入 1 到 %s 之间的数字。\n' "$max_hop" >/dev/tty; continue ;;
+                esac
+                if [ "${#answer}" -gt 2 ]; then
+                    printf '请输入 1 到 %s 之间的数字。\n' "$max_hop" >/dev/tty
+                    continue
+                fi
+                number=$((10#$answer))
+                if [ "$number" -lt 1 ] || [ "$number" -gt 64 ] || [ "$number" -gt "$max_hop" ]; then
+                    printf '请输入 1 到 %s 之间的数字。\n' "$max_hop" >/dev/tty
+                    continue
+                fi
+                HOP_PORTS="$number"
+                break
+            done
+        fi
+    fi
+
+    if [ "$HOP" -eq 1 ]; then
+        say "节点端口：${PORT}，端口跳跃已启用，连续端口数 ${HOP_PORTS}（${PORT}-$((PORT + HOP_PORTS - 1))）"
+    else
+        say "节点端口：${PORT}，端口跳跃未启用"
+    fi
 }
 
 load_existing() {
@@ -237,10 +344,23 @@ download_release() {
     install -m 0644 "$ARCHIVE_DIR/THIRD-PARTY-LICENSES.txt" /usr/local/share/tsubasa-THIRD-PARTY-LICENSES.txt 2>/dev/null || true
 }
 
+port_range_end() {
+    if [ "$HOP" -eq 1 ]; then
+        echo $((PORT + HOP_PORTS - 1))
+    else
+        echo "$PORT"
+    fi
+}
+
 write_config() {
     mkdir -p "$CONF_DIR"
     chmod 700 "$CONF_DIR"
-    local flags="-mode server -listen :${PORT} -tun-addr ${TUN_ADDR} -gateway -fec"
+    local listen="${PORT}" end
+    if [ "$HOP" -eq 1 ]; then
+        end=$(port_range_end)
+        [ "$end" -gt "$PORT" ] && listen="${PORT}-${end}"
+    fi
+    local flags="-mode server -listen :${listen} -tun-addr ${TUN_ADDR} -gateway -fec"
     [ "$FEC" -eq 0 ] && flags="${flags/ -fec/}"
     [ "$OBFS" -eq 1 ] && flags="$flags -obfs"
     # Server always offers streams; a packet-only Android client simply does
@@ -293,16 +413,31 @@ EOF
 }
 
 open_firewall() {
+    local end port_label
+    end=$(port_range_end)
+    if [ "$end" -gt "$PORT" ]; then
+        port_label="${PORT}-${end}"
+    else
+        port_label="${PORT}"
+    fi
     if command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -q "Status: active"; then
-        ufw allow "${PORT}/udp" >/dev/null || true
-        say "已放行 ufw ${PORT}/udp"
+        if [ "$end" -gt "$PORT" ]; then
+            local p="$PORT"
+            while [ "$p" -le "$end" ]; do
+                ufw allow "${p}/udp" >/dev/null || true
+                p=$((p + 1))
+            done
+        else
+            ufw allow "${PORT}/udp" >/dev/null || true
+        fi
+        say "已放行 ufw UDP ${port_label}"
     fi
     if command -v firewall-cmd >/dev/null 2>&1 && firewall-cmd --state >/dev/null 2>&1; then
-        firewall-cmd --permanent --add-port="${PORT}/udp" >/dev/null || true
+        firewall-cmd --permanent --add-port="${port_label}/udp" >/dev/null || true
         firewall-cmd --reload >/dev/null || true
-        say "已放行 firewalld ${PORT}/udp"
+        say "已放行 firewalld UDP ${port_label}"
     fi
-    say "提醒：如使用云厂商安全组，请另外放行 UDP ${PORT}"
+    say "提醒：如使用云厂商安全组，请另外放行 UDP ${port_label}"
 }
 
 make_link() {
@@ -350,11 +485,23 @@ PY
 }
 
 print_result() {
-    local link
+    local link link_hint
     link=$(cat "$LINK_FILE")
+    if [ "$HOP" -eq 1 ]; then
+        local end
+        end=$(port_range_end)
+        if [ "$end" -gt "$PORT" ]; then
+            link_hint="${HOST}:${PORT}-${end} (UDP，端口跳跃已启用，连续 ${HOP_PORTS} 个端口)"
+        else
+            link_hint="${HOST}:${PORT} (UDP，端口跳跃已启用，范围 1 个端口)"
+        fi
+    else
+        link_hint="${HOST}:${PORT} (UDP，端口跳跃未启用)"
+    fi
     echo
     printf '\033[1;32m=== tsubasa 安装完成 ===\033[0m\n'
-    echo "服务器: ${HOST}:${PORT} (UDP)"
+    echo "服务器: ${link_hint}"
+    echo "客户端首次连接使用起始端口，握手后自动发现并使用端口范围"
     echo "密码已保存在 ${ENV_FILE} (600，root only)"
     echo "查看服务日志: journalctl -u ${SERVICE} -f"
     echo
@@ -383,6 +530,7 @@ main() {
     fi
 
     prompt_paths
+    prompt_connection
     install_deps
     load_existing
     guess_host

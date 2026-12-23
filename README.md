@@ -37,7 +37,7 @@
 curl -fsSL https://raw.githubusercontent.com/zihaocx/tsubasa-android/main/server/install.sh | sudo bash
 ```
 
-脚本启动后会交互询问并行路径数（1–16，直接回车默认 4）。同样支持非交互模式，传 `--paths N` 即可跳过询问。
+脚本启动后会交互询问并行路径数、节点 UDP 端口和是否启用端口跳跃：并行路径默认 4，节点端口默认 15300，端口跳跃默认不启用；启用跳跃时再询问连续端口数（1–64，默认 8）。非交互模式可用 `--paths N`、`--port PORT`、`--port-hop N` 或 `--no-port-hop` 显式指定。
 
 不传 `--host` 时脚本会访问公网 IP 查询服务自动识别本机公网地址；多出口、NAT 或需要域名时再显式指定：
 
@@ -51,7 +51,9 @@ curl -fsSL https://raw.githubusercontent.com/zihaocx/tsubasa-android/main/server
 
 ```text
 --host NAME_OR_IP     客户端连接地址（缺省时自动探测公网 IPv4）
---port 15300          UDP 端口
+--port PORT           节点 UDP 起始端口（默认 15300；不传时交互询问）
+--port-hop N          启用端口跳跃，连续 N 个服务端端口（1..64，默认 8）
+--no-port-hop         不启用端口跳跃（默认）
 --name NAME           线路名称
 --password PW         自定义密码；缺省生成 48 位十六进制密码
 --new-password        重新生成密码（会作废之前的链接）
@@ -65,12 +67,14 @@ curl -fsSL https://raw.githubusercontent.com/zihaocx/tsubasa-android/main/server
 --uninstall           停止并移除服务和二进制
 ```
 
+端口跳跃说明：服务端会用 `-listen :起始端口-结束端口` 同时监听连续 UDP 端口；节点链接仍写起始端口，首次连接成功后客户端会自动发现端口范围，并在多个端口上保留额外路径、按丢包表现切换。无需更换节点链接。启用跳跃后请放行整个 UDP 端口范围；脚本会逐端口放行 ufw、按范围放行 firewalld，云安全组仍需手动放行。
+
 脚本会：
 
 1. 下载固定版本 `tsubasa-310.29-linux-<arch>.tar.gz` 并用官方 `SHA256SUMS-310.29` 校验；
 2. 安装 `/usr/local/bin/tsubasa-tun` 和 `/etc/tsubasa/tun.env`（600）；
 3. 写入 `/etc/systemd/system/tsubasa-tun.service`，使用 `-gateway`（自动配置 IP 转发/NAT）；
-4. 放行常见防火墙（ufw/firewalld）的 UDP 端口，云安全组仍需手动放行；
+4. 放行常见防火墙（ufw/firewalld）的 UDP 端口或端口跳跃范围，云安全组仍需手动放行；
 5. 生成并打印 `tsubasa://import/v1/<base64url>`，同时保存到 `/etc/tsubasa/client-link.txt`（600）。
 
 链接里包含登录密码，请按敏感凭据保管。脚本不会把链接或密码打印到 systemd 日志。
