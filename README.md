@@ -8,7 +8,7 @@
 
 - 仓库内直接下载：[Tsubasa-310.29-arm64-debug.apk](Tsubasa-310.29-arm64-debug.apk)
 - 平台：Android 8.0+，arm64-v8a
-- 签名：Debug；SHA-256：`541a2e97ce979d21bea2df043346ae23b00b724f74c86c7e8666e994f5483d64`
+- 签名：Debug；SHA-256：`90d27a4a49da5b0e3ba51a8d956e96936891f91d725e0e45a78c34635ce3e916`
 
 
 ## 目录
@@ -81,7 +81,8 @@ curl -fsSL https://raw.githubusercontent.com/zihaocx/tsubasa-android/main/server
 2. 打开 App，点右上角 `+` → 粘贴链接 → 导入；
 3. 选中线路，点圆形电源按钮；首次会弹出 Android VPN 授权；
 4. 点线路右侧的铅笔图标可以修改节点名称，保存后列表和主卡片立即更新；
-5. 弹出通知权限（Android 13+）用于显示连接中的前台服务通知。
+5. 主卡片下方的“分应用代理”条带可设置“全部 / 仅所选 / 排除所选”，勾选需要路由或绕过的应用；修改后断开重连生效；
+6. 弹出通知权限（Android 13+）用于显示连接中的前台服务通知。
 
 注册了 `tsubasa://import` deep link：终端/浏览器里点链接也能打开 App 并预填导入框。链接本身是明文 Base64 的 JSON，不是加密数据；App 只保存在应用私有 SharedPreferences，`allowBackup=false`，不会写日志。
 
@@ -116,7 +117,7 @@ gomobile bind -target=android/arm64 -androidapi=26 \
 - 所有 tsubasa 出站 socket 都会在 connect 前通过 JNI 回调到 `VpnService.protect(fd)`，避免 VPN 回环。
 - 服务器域名在 VPN 启动前解析成 IP，引擎只接收 IP:port；后续不需要客户端侧 DNS（域名流量的 DNS 走隧道到 VPS）。
 - TUN 同时创建 IPv4/IPv6 route；`BlockIPv6` 在客户端本地拒绝 IPv6，引导应用回退 IPv4，避免 IPv6 绕过隧道。
-- 第一版只支持 UDP transport。fake-TCP、QUIC look、streams 客户端、分应用代理、二维码扫描、多客户端订阅会在后续版本完善。
+- 第一版只支持 UDP transport。fake-TCP、QUIC look、streams 客户端、二维码扫描、多客户端订阅会在后续版本完善。
 - 服务端启用了 `-streams`，但当前 Android 客户端以 packet 模式携带 TCP，不协商 streams；这对外是无害的，只是高丢包线路上 TCP 性能不如 yamabiko streams。
 - 自签 Debug APK 和正式发行版签名不同；与其它包名/签名版本不能覆盖安装。
 

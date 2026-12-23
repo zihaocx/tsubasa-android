@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.Activity
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.VpnService
 import android.os.Build
@@ -36,6 +37,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -77,11 +79,16 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.tsubasa.android.LinkInbox
 import com.tsubasa.android.R
 import com.tsubasa.android.data.ProfileStore
+import com.tsubasa.android.data.SplitTunnelConfig
+import com.tsubasa.android.data.SplitTunnelMode
+import com.tsubasa.android.data.SplitTunnelStore
 import com.tsubasa.android.data.TunnelProfile
 import com.tsubasa.android.vpn.TsubasaVpnService
 import com.tsubasa.android.vpn.VpnState
 import com.tsubasa.android.vpn.VpnStatus
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private val Ink = Color(0xFF172033)
 private val InkSecondary = Color(0xFF56637C)
@@ -121,12 +128,15 @@ fun AppScreen() {
     val selectedId by ProfileStore.selectedId.collectAsStateWithLifecycle()
     val vpnState by VpnStatus.state.collectAsStateWithLifecycle()
     val logs by VpnStatus.logs.collectAsStateWithLifecycle()
+    val splitConfig by SplitTunnelStore.config.collectAsStateWithLifecycle()
     val selected = profiles.firstOrNull { it.id == selectedId } ?: profiles.firstOrNull()
 
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     var showImport by remember { mutableStateOf(false) }
     var importSeed by remember { mutableStateOf("") }
+    var renameTarget by remember { mutableStateOf<TunnelProfile?>(null) }
+    var showSplitTunnel by remember { mutableStateOf(false) }
     var pendingConnectId by remember { mutableStateOf<String?>(null) }
 
     val notificationLauncher = rememberLauncherForActivityResult(
@@ -216,7 +226,12 @@ fun AppScreen() {
                 )
             }
 
-            Spacer(Modifier.height(22.dp))
+            Spacer(Modifier.height(14.dp))
+            SplitTunnelPill(
+                config = splitConfig,
+                onClick = { showSplitTunnel = true },
+            )
+            Spacer(Modifier.height(14.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -248,6 +263,7 @@ fun AppScreen() {
                         profile = profile,
                         selected = profile.id == selected?.id,
                         onSelect = { ProfileStore.select(profile.id) },
+                        onRename = { renameTarget = profile },
                         onDelete = {
                             val activeId = when (val state = vpnState) {
                                 is VpnState.Connected -> state.profileId
@@ -302,6 +318,49 @@ fun AppScreen() {
                     null
                 } catch (t: Throwable) {
                     resources.getString(R.string.import_failed, t.message ?: "格式错误")
+                }
+            }
+        )
+    }
+
+    renameTarget?.let { target ->
+        RenameDialog(
+            profile = target,
+            onDismiss = { renameTarget = null },
+            onRename = { newName ->
+                val clean = newName.trim()
+                if (clean.isEmpty()) {
+                    return@RenameDialog resources.getString(R.string.profile_name_empty)
+                }
+                if (clean.length > 80) {
+                    return@RenameDialog resources.getString(R.string.profile_name_too_long)
+                }
+                if (!ProfileStore.rename(target.id, clean)) {
+                    return@RenameDialog resources.getString(R.string.rename_failed)
+                }
+                if (clean != target.name) {
+                    scope.launch {
+                        snackbar.showSnackbar(resources.getString(R.string.renamed, clean))
+                    }
+                }
+                null
+            }
+        )
+    }
+
+    if (showSplitTunnel) {
+        SplitTunnelDialog(
+            initial = splitConfig,
+            onDismiss = { showSplitTunnel = false },
+            onApply = { mode, packages ->
+                SplitTunnelStore.update(mode, packages)
+                val active = vpnState is VpnState.Connected || vpnState is VpnState.Connecting
+                scope.launch {
+                    snackbar.showSnackbar(
+                        resources.getString(
+                            if (active) R.string.split_saved_reconnect else R.string.split_saved
+                        )
+                    )
                 }
             }
         )
@@ -679,6 +738,7 @@ private fun ProfileRow(
     profile: TunnelProfile,
     selected: Boolean,
     onSelect: () -> Unit,
+    onRename: () -> Unit,
     onDelete: () -> Unit,
 ) {
     val shape = RoundedCornerShape(22.dp)
@@ -754,7 +814,15 @@ private fun ProfileRow(
                     modifier = Modifier.size(17.dp),
                 )
             }
-            IconButton(onClick = onDelete) {
+            IconButton(onClick = onRename, modifier = Modifier.size(40.dp)) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_edit),
+                    contentDescription = stringResource(R.string.edit_profile, profile.name),
+                    tint = InkMuted.copy(alpha = 0.8f),
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+            IconButton(onClick = onDelete, modifier = Modifier.size(40.dp)) {
                 Icon(
                     painter = painterResource(R.drawable.ic_delete),
                     contentDescription = stringResource(R.string.delete_profile, profile.name),
@@ -795,6 +863,428 @@ private fun LogsCard(lines: List<String>) {
             }
         }
     }
+}
+
+@Composable
+private fun RenameDialog(
+    profile: TunnelProfile,
+    onDismiss: () -> Unit,
+    onRename: (String) -> String?,
+) {
+    val resources = LocalResources.current
+    var text by remember(profile.id, profile.name) { mutableStateOf(profile.name) }
+    var error by remember(profile.id) { mutableStateOf<String?>(null) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Color.White,
+        shape = RoundedCornerShape(28.dp),
+        title = {
+            Text(
+                text = stringResource(R.string.rename_profile_title),
+                color = Ink,
+                fontWeight = FontWeight.Bold,
+            )
+        },
+        text = {
+            Column {
+                OutlinedTextField(
+                    value = text,
+                    onValueChange = {
+                        text = it
+                        error = null
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text(stringResource(R.string.profile_name_label)) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(18.dp),
+                )
+                if (error != null) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = error.orEmpty(),
+                        color = Danger,
+                        fontSize = 12.sp,
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    val err = onRename(text)
+                    if (err == null) onDismiss() else error = err
+                },
+                shape = RoundedCornerShape(99.dp),
+            ) {
+                Text(stringResource(R.string.save))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.cancel))
+            }
+        },
+    )
+}
+
+@Composable
+private fun SplitTunnelPill(
+    config: SplitTunnelConfig,
+    onClick: () -> Unit,
+) {
+    val summary = when (config.mode) {
+        SplitTunnelMode.ALL -> stringResource(R.string.split_all_summary)
+        SplitTunnelMode.ONLY_SELECTED ->
+            stringResource(R.string.split_only_summary, config.packages.size)
+        SplitTunnelMode.EXCLUDE_SELECTED ->
+            stringResource(R.string.split_exclude_summary, config.packages.size)
+    }
+    val shape = RoundedCornerShape(99.dp)
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .clickable(role = Role.Button, onClick = onClick),
+        shape = shape,
+        color = Color.White.copy(alpha = 0.68f),
+        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.9f)),
+        shadowElevation = 2.dp,
+    ) {
+        Row(
+            modifier = Modifier.padding(start = 12.dp, end = 14.dp, top = 9.dp, bottom = 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(27.dp)
+                    .clip(RoundedCornerShape(9.dp))
+                    .background(Color(0xFFEEF3FF)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_apps),
+                    contentDescription = null,
+                    tint = Accent,
+                    modifier = Modifier.size(15.dp),
+                )
+            }
+            Spacer(Modifier.width(9.dp))
+            Text(
+                text = stringResource(R.string.split_tunnel_pill, summary),
+                color = InkSecondary,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            Spacer(Modifier.width(6.dp))
+            Text(
+                text = "›",
+                color = InkMuted,
+                fontSize = 18.sp,
+                lineHeight = 18.sp,
+            )
+        }
+    }
+}
+
+private data class AppEntry(val packageName: String, val label: String)
+
+private fun loadLaunchableApps(context: Context): List<AppEntry> {
+    val pm = context.packageManager
+    val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+    val resolved = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        pm.queryIntentActivities(intent, PackageManager.ResolveInfoFlags.of(0))
+    } else {
+        @Suppress("DEPRECATION")
+        pm.queryIntentActivities(intent, 0)
+    }
+    return resolved.mapNotNull { info ->
+        val activity = info.activityInfo ?: return@mapNotNull null
+        val appInfo = activity.applicationInfo ?: return@mapNotNull null
+        val pkg = appInfo.packageName
+        if (pkg == context.packageName) return@mapNotNull null
+        val label = runCatching { appInfo.loadLabel(pm).toString() }.getOrDefault(pkg)
+        AppEntry(pkg, label)
+    }.distinctBy { it.packageName }.sortedBy { it.label.lowercase() }
+}
+
+@Composable
+private fun SplitModeChip(
+    label: String,
+    selected: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    val shape = RoundedCornerShape(99.dp)
+    Surface(
+        modifier = modifier
+            .clip(shape)
+            .clickable(role = Role.RadioButton, onClick = onClick),
+        shape = shape,
+        color = if (selected) Accent else Color(0xFFF1F4FA),
+        border = BorderStroke(1.dp, if (selected) Accent else Color(0xFFE1E7F2)),
+    ) {
+        Box(
+            modifier = Modifier.padding(vertical = 8.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = label,
+                color = if (selected) Color.White else InkSecondary,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+@Composable
+private fun SplitTunnelDialog(
+    initial: SplitTunnelConfig,
+    onDismiss: () -> Unit,
+    onApply: (SplitTunnelMode, Set<String>) -> Unit,
+) {
+    val context = LocalContext.current
+    val resources = LocalResources.current
+    var mode by remember(initial) { mutableStateOf(initial.mode) }
+    var selected by remember(initial) { mutableStateOf(initial.packages) }
+    var apps by remember { mutableStateOf<List<AppEntry>?>(null) }
+    var query by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(Unit) {
+        apps = withContext(Dispatchers.IO) { loadLaunchableApps(context) }
+    }
+
+    val filtered = remember(apps, query) {
+        val list = apps.orEmpty()
+        val q = query.trim().lowercase()
+        if (q.isEmpty()) list else list.filter {
+            it.label.lowercase().contains(q) || it.packageName.lowercase().contains(q)
+        }
+    }
+    val modeDescription = when (mode) {
+        SplitTunnelMode.ALL -> stringResource(R.string.split_mode_all_desc)
+        SplitTunnelMode.ONLY_SELECTED -> stringResource(R.string.split_mode_only_desc)
+        SplitTunnelMode.EXCLUDE_SELECTED -> stringResource(R.string.split_mode_exclude_desc)
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Color.White,
+        shape = RoundedCornerShape(28.dp),
+        title = {
+            Text(
+                text = stringResource(R.string.split_tunnel_title),
+                color = Ink,
+                fontWeight = FontWeight.Bold,
+            )
+        },
+        text = {
+            Column(Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    SplitModeChip(
+                        label = stringResource(R.string.split_mode_all),
+                        selected = mode == SplitTunnelMode.ALL,
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        mode = SplitTunnelMode.ALL
+                        error = null
+                    }
+                    SplitModeChip(
+                        label = stringResource(R.string.split_mode_only),
+                        selected = mode == SplitTunnelMode.ONLY_SELECTED,
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        mode = SplitTunnelMode.ONLY_SELECTED
+                        error = null
+                    }
+                    SplitModeChip(
+                        label = stringResource(R.string.split_mode_exclude),
+                        selected = mode == SplitTunnelMode.EXCLUDE_SELECTED,
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        mode = SplitTunnelMode.EXCLUDE_SELECTED
+                        error = null
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = modeDescription,
+                    color = InkSecondary,
+                    fontSize = 12.sp,
+                    lineHeight = 17.sp,
+                )
+
+                if (mode != SplitTunnelMode.ALL) {
+                    Spacer(Modifier.height(10.dp))
+                    OutlinedTextField(
+                        value = query,
+                        onValueChange = { query = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        placeholder = { Text(stringResource(R.string.split_search_hint)) },
+                        singleLine = true,
+                        shape = RoundedCornerShape(16.dp),
+                    )
+                    Spacer(Modifier.height(6.dp))
+
+                    when (val list = apps) {
+                        null -> {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(96.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(22.dp),
+                                        color = Accent,
+                                        strokeWidth = 2.dp,
+                                    )
+                                    Spacer(Modifier.height(8.dp))
+                                    Text(
+                                        text = stringResource(R.string.split_loading),
+                                        color = InkMuted,
+                                        fontSize = 11.sp,
+                                    )
+                                }
+                            }
+                        }
+                        else -> {
+                            if (list.isEmpty()) {
+                                Text(
+                                    text = stringResource(R.string.split_no_apps),
+                                    color = InkMuted,
+                                    fontSize = 12.sp,
+                                    modifier = Modifier.padding(vertical = 16.dp),
+                                )
+                            } else if (filtered.isEmpty()) {
+                                Text(
+                                    text = stringResource(R.string.split_no_match),
+                                    color = InkMuted,
+                                    fontSize = 12.sp,
+                                    modifier = Modifier.padding(vertical = 16.dp),
+                                )
+                            } else {
+                                LazyColumn(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(max = 250.dp),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                                ) {
+                                    items(filtered, key = { it.packageName }) { app ->
+                                        val checked = app.packageName in selected
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clip(RoundedCornerShape(12.dp))
+                                                .clickable(role = Role.Checkbox) {
+                                                    selected = if (checked) {
+                                                        selected - app.packageName
+                                                    } else {
+                                                        selected + app.packageName
+                                                    }
+                                                    error = null
+                                                }
+                                                .padding(vertical = 5.dp, horizontal = 2.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(34.dp)
+                                                    .clip(RoundedCornerShape(10.dp))
+                                                    .background(Color(0xFFEEF3FF)),
+                                                contentAlignment = Alignment.Center,
+                                            ) {
+                                                Text(
+                                                    text = app.label.take(1).uppercase(),
+                                                    color = Color(0xFF3958A8),
+                                                    fontSize = 14.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                )
+                                            }
+                                            Spacer(Modifier.width(9.dp))
+                                            Column(Modifier.weight(1f)) {
+                                                Text(
+                                                    text = app.label,
+                                                    color = Ink,
+                                                    fontSize = 13.sp,
+                                                    fontWeight = FontWeight.Medium,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                                Text(
+                                                    text = app.packageName,
+                                                    color = InkMuted,
+                                                    fontSize = 9.5.sp,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                            }
+                                            Checkbox(
+                                                checked = checked,
+                                                onCheckedChange = { checkedNow ->
+                                                    selected = if (checkedNow) {
+                                                        selected + app.packageName
+                                                    } else {
+                                                        selected - app.packageName
+                                                    }
+                                                    error = null
+                                                },
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = stringResource(R.string.split_selected_count, selected.size),
+                                color = InkMuted,
+                                fontSize = 10.5.sp,
+                            )
+                        }
+                    }
+                }
+
+                if (error != null) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = error.orEmpty(),
+                        color = Danger,
+                        fontSize = 12.sp,
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    if (mode != SplitTunnelMode.ALL && selected.isEmpty()) {
+                        error = resources.getString(R.string.split_empty)
+                    } else {
+                        onApply(mode, selected)
+                        onDismiss()
+                    }
+                },
+                shape = RoundedCornerShape(99.dp),
+            ) {
+                Text(stringResource(R.string.save))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.cancel))
+            }
+        },
+    )
 }
 
 @Composable

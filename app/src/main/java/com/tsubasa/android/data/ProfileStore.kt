@@ -50,6 +50,20 @@ object ProfileStore {
     }
 
     @Synchronized
+    fun rename(id: String, newName: String): Boolean {
+        val clean = newName.trim()
+        if (clean.isEmpty() || clean.length > 80) return false
+        val current = profiles.value
+        val index = current.indexOfFirst { it.id == id }
+        if (index < 0) return false
+        val next = current.toMutableList()
+        next[index] = next[index].copy(name = clean)
+        profiles.value = next
+        persist()
+        return true
+    }
+
+    @Synchronized
     fun delete(id: String) {
         val next = profiles.value.filterNot { it.id == id }
         profiles.value = next

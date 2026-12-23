@@ -17,6 +17,8 @@ import androidx.core.content.ContextCompat
 import com.tsubasa.android.MainActivity
 import com.tsubasa.android.R
 import com.tsubasa.android.data.ProfileStore
+import com.tsubasa.android.data.SplitTunnelMode
+import com.tsubasa.android.data.SplitTunnelStore
 import com.tsubasa.android.data.TunnelProfile
 import com.tsubasa.android.engine.Engine
 import com.tsubasa.android.engine.Events
@@ -171,6 +173,10 @@ class TsubasaVpnService : VpnService() {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 builder.setMetered(false)
             }
+            applySplitTunnel(builder)?.let { message ->
+                finishWithError(message)
+                return
+            }
             builder.establish()
         } catch (t: Throwable) {
             null
@@ -215,6 +221,36 @@ class TsubasaVpnService : VpnService() {
                 finishEngine(session, errorMessage)
             }
         }, "tsubasa-engine").apply { start() }
+    }
+
+    /**
+     * Applies the global per-app routing preference. Returns an error message
+     * when an allow-list cannot be applied safely; null means success.
+     */
+    private fun applySplitTunnel(builder: Builder): String? {
+        val config = SplitTunnelStore.config.value
+        when (config.mode) {
+            SplitTunnelMode.ALL -> return null
+            SplitTunnelMode.ONLY_SELECTED -> {
+                if (config.packages.isEmpty()) return "分应用代理还没有选择应用"
+                var applied = 0
+                config.packages.forEach { pkg ->
+                    runCatching {
+                        builder.addAllowedApplication(pkg)
+                        applied++
+                    }
+                }
+                if (applied == 0) {
+                    return "分应用代理选中的应用已全部卸载，请重新选择"
+                }
+            }
+            SplitTunnelMode.EXCLUDE_SELECTED -> {
+                config.packages.forEach { pkg ->
+                    runCatching { builder.addDisallowedApplication(pkg) }
+                }
+            }
+        }
+        return null
     }
 
     private fun engineConfig(profile: TunnelProfile, endpoints: List<String>): JSONObject =
