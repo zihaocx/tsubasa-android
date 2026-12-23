@@ -11,6 +11,7 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -66,6 +67,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.painterResource
@@ -482,14 +484,14 @@ private fun AppHeader(onAdd: () -> Unit) {
                     spotColor = Color(0x554C7DFF),
                 )
                 .clip(RoundedCornerShape(14.dp))
-                .background(Brush.linearGradient(listOf(Accent, AccentAlt))),
+                .background(Color(0xFF0B1028)),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(
-                painter = painterResource(R.drawable.ic_brand_mark),
+            Image(
+                painter = painterResource(R.drawable.brand_logo),
                 contentDescription = null,
-                tint = Color.White,
-                modifier = Modifier.size(23.dp),
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
             )
         }
         Spacer(Modifier.width(11.dp))
@@ -777,16 +779,16 @@ private fun EmptyHero(onImport: () -> Unit) {
         ) {
             Box(
                 modifier = Modifier
-                    .size(56.dp)
-                    .clip(CircleShape)
-                    .background(SoftAccent),
+                    .size(62.dp)
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(Color(0xFF0B1028)),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_link),
+                Image(
+                    painter = painterResource(R.drawable.brand_logo),
                     contentDescription = null,
-                    tint = Accent,
-                    modifier = Modifier.size(26.dp),
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
                 )
             }
             Spacer(Modifier.height(14.dp))

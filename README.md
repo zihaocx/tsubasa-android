@@ -1,16 +1,24 @@
 # Tsubasa Android
 
+<p align="center"><img src="branding/logo.png" width="200" alt="Tsubasa logo"></p>
+
 一个独立的 Android VPN 客户端，使用 [tsubasa](https://github.com/AFK-in-RL/tsubasa) 的 UDP FEC 隧道作为传输层；配套 VPS 一键脚本会安装服务端并生成 `tsubasa://` 链接，App 里粘贴或直接打开链接即可导入。
 
 当前为 **MVP**：非 root、UDP transport、FEC、混淆、全流量 VPN。协议实现来自 vendored 的 tsubasa `v310.29`（wire protocol 2）；Android 端只增加了 TUN fd 接入和 VpnService 适配。
 
+## 品牌资源
+
+- `branding/logo.png`：1024×1024 PNG 版本
+- `branding/logo-original.jpg`：上传的设计原稿
+- `branding/logo-mark.png`：App 头部和空状态使用的裁切版本
+
 ## 下载 APK
 
-- **当前版本：1.0.2（versionCode 31031）**
-- 仓库内直接下载：[Tsubasa-1.0.2-arm64-debug.apk](Tsubasa-1.0.2-arm64-debug.apk)
-- GitHub Release：[v1.0.2](https://github.com/zihaocx/tsubasa-android/releases/tag/v1.0.2)
+- **当前版本：1.0.3（versionCode 31032）**
+- 仓库内直接下载：[Tsubasa-1.0.3-arm64-debug.apk](Tsubasa-1.0.3-arm64-debug.apk)
+- GitHub Release：[v1.0.3](https://github.com/zihaocx/tsubasa-android/releases/tag/v1.0.3)
 - 平台：Android 8.0+，arm64-v8a
-- 签名：Debug；SHA-256：`d8f6c5f0ce49bc9ede89a9261d68009184e455c286e5a8258ca1eb0f52b60c0d`
+- 签名：Debug；SHA-256：`f97b2ffbfa0939055dbfb983bf5bc43ccb44e798823c5d99ce4b39625427c656`
 
 
 ## 目录
