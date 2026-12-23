@@ -37,6 +37,8 @@
 curl -fsSL https://raw.githubusercontent.com/zihaocx/tsubasa-android/main/server/install.sh | sudo bash
 ```
 
+脚本启动后会交互询问并行路径数（1–16，直接回车默认 4）。同样支持非交互模式，传 `--paths N` 即可跳过询问。
+
 不传 `--host` 时脚本会访问公网 IP 查询服务自动识别本机公网地址；多出口、NAT 或需要域名时再显式指定：
 
 ```bash
@@ -53,7 +55,7 @@ curl -fsSL https://raw.githubusercontent.com/zihaocx/tsubasa-android/main/server
 --name NAME           线路名称
 --password PW         自定义密码；缺省生成 48 位十六进制密码
 --new-password        重新生成密码（会作废之前的链接）
---paths 4             客户端并行路径数（1..16）
+--paths N             客户端并行路径数（1..16）；不传时交互询问，回车默认 4
 --fec / --no-fec      服务端 FEC 开关（默认开）
 --obfs / --no-obfs    服务端混淆开关（默认开）
 --no-fec、--no-obfs 只影响客户端链接和 server flags，需要和客户端配置一致
