@@ -10,7 +10,7 @@
 - `engine/` Go 桥接层，通过 gomobile 绑定成 AAR
 - `third_party/tsubasa/` 内置的 tsubasa 源码（含 Android TUN 补丁）
 - `server/install.sh` VPS 安装 + 链接生成脚本
-- `.github/workflows/build.yml` 自动构建 APK
+- `ci/build.yml` GitHub Actions 工作流模板（复制到 `.github/workflows/build.yml` 即可启用）
 
 ## VPS 一键安装
 
@@ -83,7 +83,7 @@ gomobile bind -target=android/arm64 -androidapi=26 \
   -javapkg=com.tsubasa.android -o ../app/libs/tsubasa-engine.aar .
 ```
 
-也可以直接使用 GitHub Actions 里的构建工作流。
+也可以把 `ci/build.yml` 复制为 `.github/workflows/build.yml` 后使用 GitHub Actions 构建。
 
 ## 安全与行为说明
 

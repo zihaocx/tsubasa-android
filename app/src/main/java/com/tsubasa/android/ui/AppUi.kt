@@ -1,0 +1,887 @@
+package com.tsubasa.android.ui
+
+import android.Manifest
+import android.app.Activity
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.pm.PackageManager
+import android.net.VpnService
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.tsubasa.android.LinkInbox
+import com.tsubasa.android.R
+import com.tsubasa.android.data.ProfileStore
+import com.tsubasa.android.data.TunnelProfile
+import com.tsubasa.android.vpn.TsubasaVpnService
+import com.tsubasa.android.vpn.VpnState
+import com.tsubasa.android.vpn.VpnStatus
+import kotlinx.coroutines.launch
+
+private val Ink = Color(0xFF172033)
+private val InkSecondary = Color(0xFF56637C)
+private val InkMuted = Color(0xFF8B97AE)
+private val Accent = Color(0xFF4C7DFF)
+private val AccentAlt = Color(0xFF8A6BFF)
+private val Positive = Color(0xFF1F8F73)
+private val Danger = Color(0xFFC65E6B)
+private val PanelShape = RoundedCornerShape(28.dp)
+
+@Composable
+fun TsubasaTheme(content: @Composable () -> Unit) {
+    MaterialTheme(
+        colorScheme = lightColorScheme(
+            primary = Accent,
+            onPrimary = Color.White,
+            primaryContainer = Color(0xFFE3EBFF),
+            onPrimaryContainer = Color(0xFF142350),
+            background = Color(0xFFF4F6FB),
+            onBackground = Ink,
+            surface = Color.White,
+            onSurface = Ink,
+            surfaceVariant = Color(0xFFE8EDF7),
+            onSurfaceVariant = InkSecondary,
+            outline = Color(0xFFDCE3EF),
+            error = Danger,
+        ),
+        content = content,
+    )
+}
+
+@Composable
+fun AppScreen() {
+    val context = LocalContext.current
+    val resources = LocalResources.current
+    val profiles by ProfileStore.profiles.collectAsStateWithLifecycle()
+    val selectedId by ProfileStore.selectedId.collectAsStateWithLifecycle()
+    val vpnState by VpnStatus.state.collectAsStateWithLifecycle()
+    val logs by VpnStatus.logs.collectAsStateWithLifecycle()
+    val selected = profiles.firstOrNull { it.id == selectedId } ?: profiles.firstOrNull()
+
+    val snackbar = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+    var showImport by remember { mutableStateOf(false) }
+    var importSeed by remember { mutableStateOf("") }
+    var pendingConnectId by remember { mutableStateOf<String?>(null) }
+
+    val notificationLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { }
+
+    val vpnLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val id = pendingConnectId
+        pendingConnectId = null
+        if (id != null && result.resultCode == Activity.RESULT_OK) {
+            VpnStatus.setConnecting(id)
+            TsubasaVpnService.connect(context, id)
+        } else if (id != null) {
+            scope.launch { snackbar.showSnackbar(resources.getString(R.string.vpn_permission_reason)) }
+        }
+    }
+
+    fun connect(profile: TunnelProfile) {
+        val prepare = runCatching { VpnService.prepare(context) }.getOrNull()
+        if (prepare != null) {
+            pendingConnectId = profile.id
+            vpnLauncher.launch(prepare)
+        } else {
+            VpnStatus.setConnecting(profile.id)
+            TsubasaVpnService.connect(context, profile.id)
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+
+    val incoming by LinkInbox.link.collectAsStateWithLifecycle()
+    LaunchedEffect(incoming) {
+        val link = incoming
+        if (!link.isNullOrBlank()) {
+            importSeed = link
+            showImport = true
+            LinkInbox.consume()
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .backdrop()
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .windowInsetsPadding(WindowInsets.safeDrawing)
+                .padding(horizontal = 20.dp)
+        ) {
+            AppHeader(
+                onAdd = {
+                    importSeed = ""
+                    showImport = true
+                }
+            )
+            Spacer(Modifier.height(16.dp))
+
+            if (selected != null) {
+                HeroCard(
+                    profile = selected,
+                    state = vpnState,
+                    onPower = {
+                        when (vpnState) {
+                            is VpnState.Connected, is VpnState.Connecting ->
+                                TsubasaVpnService.disconnect(context)
+                            else -> connect(selected)
+                        }
+                    }
+                )
+            } else {
+                EmptyHero(
+                    onImport = {
+                        importSeed = ""
+                        showImport = true
+                    }
+                )
+            }
+
+            Spacer(Modifier.height(22.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(R.string.profiles_title),
+                    color = Ink,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Spacer(Modifier.weight(1f))
+                Text(
+                    text = stringResource(R.string.profile_count, profiles.size),
+                    color = InkMuted,
+                    fontSize = 11.sp,
+                )
+            }
+            Spacer(Modifier.height(10.dp))
+
+            LazyColumn(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                contentPadding = PaddingValues(bottom = 24.dp),
+            ) {
+                items(profiles, key = { it.id }) { profile ->
+                    ProfileRow(
+                        profile = profile,
+                        selected = profile.id == selected?.id,
+                        onSelect = { ProfileStore.select(profile.id) },
+                        onDelete = {
+                            val activeId = when (val state = vpnState) {
+                                is VpnState.Connected -> state.profileId
+                                is VpnState.Connecting -> state.profileId
+                                else -> null
+                            }
+                            if (activeId == profile.id) {
+                                scope.launch {
+                                    snackbar.showSnackbar(resources.getString(R.string.delete_active_blocked))
+                                }
+                            } else {
+                                ProfileStore.delete(profile.id)
+                                scope.launch {
+                                    snackbar.showSnackbar(resources.getString(R.string.deleted, profile.name))
+                                }
+                            }
+                        }
+                    )
+                }
+
+                if (logs.isNotEmpty()) {
+                    item(key = "logs") {
+                        LogsCard(logs.takeLast(5))
+                    }
+                }
+            }
+        }
+
+        SnackbarHost(
+            hostState = snackbar,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .windowInsetsPadding(WindowInsets.safeDrawing)
+                .padding(12.dp),
+        )
+    }
+
+    if (showImport) {
+        ImportDialog(
+            initialText = importSeed,
+            onDismiss = { showImport = false },
+            onImport = { raw ->
+                if (raw.isBlank()) {
+                    return@ImportDialog resources.getString(R.string.empty_link)
+                }
+                try {
+                    val parsed = TunnelProfile.parseLink(raw)
+                    val saved = ProfileStore.upsert(parsed)
+                    scope.launch {
+                        snackbar.showSnackbar(resources.getString(R.string.imported, saved.name))
+                    }
+                    null
+                } catch (t: Throwable) {
+                    resources.getString(R.string.import_failed, t.message ?: "格式错误")
+                }
+            }
+        )
+    }
+}
+
+private fun Modifier.backdrop(): Modifier = drawBehind {
+    drawRect(
+        Brush.verticalGradient(
+            listOf(Color(0xFFF1F5FF), Color(0xFFF8F8FE), Color(0xFFEAF8F3))
+        )
+    )
+    drawCircle(
+        brush = Brush.radialGradient(
+            colors = listOf(Color(0xFFDCE7FF), Color.Transparent),
+            center = Offset(size.width, 0f),
+            radius = size.width * 0.95f,
+        ),
+        radius = size.width * 0.95f,
+        center = Offset(size.width, 0f),
+    )
+    drawCircle(
+        brush = Brush.radialGradient(
+            colors = listOf(Color(0xFFE8E0FF), Color.Transparent),
+            center = Offset(-size.width * 0.12f, size.height * 0.30f),
+            radius = size.width * 0.75f,
+        ),
+        radius = size.width * 0.75f,
+        center = Offset(-size.width * 0.12f, size.height * 0.30f),
+    )
+    drawCircle(
+        brush = Brush.radialGradient(
+            colors = listOf(Color(0xFFD7F4ED), Color.Transparent),
+            center = Offset(size.width * 0.62f, size.height),
+            radius = size.width * 0.9f,
+        ),
+        radius = size.width * 0.9f,
+        center = Offset(size.width * 0.62f, size.height),
+    )
+}
+
+@Composable
+private fun AppHeader(onAdd: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(58.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(38.dp)
+                .clip(RoundedCornerShape(13.dp))
+                .background(Brush.linearGradient(listOf(Accent, AccentAlt))),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text("T", color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.ExtraBold)
+        }
+        Spacer(Modifier.width(11.dp))
+        Column {
+            Text(
+                text = "tsubasa",
+                color = Ink,
+                fontSize = 21.sp,
+                lineHeight = 23.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = (-0.4).sp,
+            )
+            Text(
+                text = stringResource(R.string.brand_tagline),
+                color = InkMuted,
+                fontSize = 9.sp,
+                lineHeight = 11.sp,
+                letterSpacing = 1.3.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+        }
+        Spacer(Modifier.weight(1f))
+        Surface(
+            shape = CircleShape,
+            color = Color.White.copy(alpha = 0.72f),
+            border = BorderStroke(1.dp, Color.White),
+            shadowElevation = 4.dp,
+        ) {
+            IconButton(onClick = onAdd, modifier = Modifier.size(42.dp)) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_add),
+                    contentDescription = stringResource(R.string.import_link),
+                    tint = InkSecondary,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun HeroCard(
+    profile: TunnelProfile,
+    state: VpnState,
+    onPower: () -> Unit,
+) {
+    val connected = state is VpnState.Connected && state.profileId == profile.id
+    val connecting = state is VpnState.Connecting && state.profileId == profile.id
+    val active = state is VpnState.Connected || state is VpnState.Connecting
+    val statusText: String
+    val statusColor: Color
+    when {
+        connected -> {
+            statusText = stringResource(R.string.status_connected)
+            statusColor = Positive
+        }
+        connecting -> {
+            statusText = stringResource(R.string.status_connecting)
+            statusColor = Accent
+        }
+        state is VpnState.Error -> {
+            statusText = stringResource(R.string.status_error)
+            statusColor = Danger
+        }
+        state is VpnState.Connected -> {
+            statusText = stringResource(R.string.status_connected_other)
+            statusColor = Positive
+        }
+        else -> {
+            statusText = stringResource(R.string.status_disconnected)
+            statusColor = InkMuted
+        }
+    }
+    val statusBg = when {
+        connected || state is VpnState.Connected -> Color.White.copy(alpha = 0.75f)
+        connecting -> Color(0xFFEEF3FF)
+        state is VpnState.Error -> Color(0xFFFFF0F2)
+        else -> Color.White.copy(alpha = 0.72f)
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .shadow(
+                elevation = 16.dp,
+                shape = PanelShape,
+                ambientColor = Color(0x334A62A0),
+                spotColor = Color(0x3A4A62A0),
+            )
+            .clip(PanelShape)
+            .background(
+                Brush.linearGradient(
+                    listOf(
+                        Color(0xFCFCFDFF),
+                        Color(0xCFFFFFFF),
+                        Color(0xE6ECE6FF),
+                    )
+                )
+            )
+            .border(1.dp, Color.White, PanelShape)
+    ) {
+        Column(Modifier.padding(start = 18.dp, end = 16.dp, top = 16.dp, bottom = 18.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(R.string.current_profile),
+                    color = InkMuted,
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = 1.1.sp,
+                )
+                Spacer(Modifier.weight(1f))
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(99.dp))
+                        .background(statusBg)
+                        .border(1.dp, Color.White.copy(alpha = 0.85f), RoundedCornerShape(99.dp))
+                        .padding(horizontal = 10.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        Modifier
+                            .size(6.dp)
+                            .clip(CircleShape)
+                            .background(statusColor)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = statusText,
+                        color = statusColor,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(13.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = profile.name,
+                        color = Ink,
+                        fontSize = 25.sp,
+                        lineHeight = 30.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = (-0.4).sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Spacer(Modifier.height(5.dp))
+                    Text(
+                        text = profile.servers.firstOrNull().orEmpty(),
+                        color = InkMuted,
+                        fontSize = 11.5.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Spacer(Modifier.height(11.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (profile.fec) {
+                            FeatureChip(
+                                stringResource(R.string.feature_fec, profile.fecGen, profile.fecMin)
+                            )
+                        } else {
+                            FeatureChip(stringResource(R.string.feature_plain))
+                        }
+                        FeatureChip(stringResource(R.string.feature_paths, profile.paths))
+                        if (profile.obfs) FeatureChip(stringResource(R.string.feature_obfs))
+                    }
+                }
+                Spacer(Modifier.width(10.dp))
+                PowerButton(
+                    connectedOrActive = active,
+                    connecting = connecting,
+                    onClick = onPower,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun FeatureChip(text: String) {
+    Surface(
+        shape = RoundedCornerShape(99.dp),
+        color = Color.White.copy(alpha = 0.55f),
+        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.8f)),
+    ) {
+        Text(
+            text = text,
+            color = InkSecondary,
+            fontSize = 10.sp,
+            lineHeight = 12.sp,
+            fontWeight = FontWeight.Medium,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+private fun PowerButton(
+    connectedOrActive: Boolean,
+    connecting: Boolean,
+    onClick: () -> Unit,
+) {
+    val description = stringResource(
+        if (connectedOrActive) R.string.disconnect else R.string.connect
+    )
+    val brush = if (connectedOrActive) {
+        Brush.linearGradient(listOf(Accent, AccentAlt))
+    } else {
+        Brush.linearGradient(listOf(Color(0xFF7F98C9), Color(0xFF6B84B5)))
+    }
+    Box(
+        modifier = Modifier
+            .size(66.dp)
+            .shadow(
+                elevation = 10.dp,
+                shape = CircleShape,
+                ambientColor = Color(0x554C7DFF),
+                spotColor = Color(0x554C7DFF),
+            )
+            .clip(CircleShape)
+            .background(brush)
+            .clickable(role = Role.Button) { onClick() },
+        contentAlignment = Alignment.Center,
+    ) {
+        if (connecting) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(26.dp),
+                color = Color.White,
+                strokeWidth = 2.5.dp,
+            )
+        } else {
+            Icon(
+                painter = painterResource(R.drawable.ic_power),
+                contentDescription = description,
+                tint = Color.White,
+                modifier = Modifier.size(28.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun EmptyHero(onImport: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .shadow(12.dp, PanelShape, ambientColor = Color(0x334A62A0))
+            .clip(PanelShape)
+            .background(Color(0xD9FFFFFF))
+            .border(1.dp, Color.White, PanelShape)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(56.dp)
+                    .clip(CircleShape)
+                    .background(Color(0xFFEEF3FF)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_link),
+                    contentDescription = null,
+                    tint = Accent,
+                    modifier = Modifier.size(26.dp),
+                )
+            }
+            Spacer(Modifier.height(14.dp))
+            Text(
+                text = stringResource(R.string.no_profiles_title),
+                color = Ink,
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Bold,
+            )
+            Spacer(Modifier.height(7.dp))
+            Text(
+                text = stringResource(R.string.no_profiles_desc),
+                color = InkSecondary,
+                fontSize = 12.5.sp,
+                lineHeight = 19.sp,
+            )
+            Spacer(Modifier.height(16.dp))
+            Button(
+                onClick = onImport,
+                shape = RoundedCornerShape(99.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = Accent,
+                    contentColor = Color.White,
+                ),
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_add),
+                    contentDescription = null,
+                    modifier = Modifier.size(17.dp),
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(stringResource(R.string.import_link))
+            }
+        }
+    }
+}
+
+@Composable
+private fun ProfileRow(
+    profile: TunnelProfile,
+    selected: Boolean,
+    onSelect: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    val shape = RoundedCornerShape(22.dp)
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .clickable(role = Role.RadioButton, onClick = onSelect),
+        shape = shape,
+        color = if (selected) Color(0xE6FFFFFF) else Color(0xA6FFFFFF),
+        border = BorderStroke(
+            1.dp,
+            if (selected) Accent.copy(alpha = 0.38f) else Color.White.copy(alpha = 0.9f),
+        ),
+        shadowElevation = if (selected) 6.dp else 1.dp,
+    ) {
+        Row(
+            modifier = Modifier.padding(start = 13.dp, end = 3.dp, top = 11.dp, bottom = 11.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(38.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(
+                        if (selected) {
+                            Brush.linearGradient(listOf(Accent, AccentAlt))
+                        } else {
+                            Brush.linearGradient(listOf(Color(0xFFEEF3FF), Color(0xFFEEF3FF)))
+                        }
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = profile.name.take(1).uppercase(),
+                    color = if (selected) Color.White else Color(0xFF3958A8),
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+            Spacer(Modifier.width(11.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = profile.name,
+                    color = Ink,
+                    fontSize = 14.sp,
+                    lineHeight = 18.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = profile.servers.firstOrNull().orEmpty(),
+                    color = InkMuted,
+                    fontSize = 10.5.sp,
+                    lineHeight = 14.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = profile.connectSummary,
+                    color = InkMuted,
+                    fontSize = 10.sp,
+                    lineHeight = 13.sp,
+                    maxLines = 1,
+                )
+            }
+            if (selected) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_check),
+                    contentDescription = null,
+                    tint = Accent,
+                    modifier = Modifier.size(17.dp),
+                )
+            }
+            IconButton(onClick = onDelete) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_delete),
+                    contentDescription = stringResource(R.string.delete_profile, profile.name),
+                    tint = InkMuted.copy(alpha = 0.8f),
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun LogsCard(lines: List<String>) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
+        color = Color(0x80FFFFFF),
+        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.9f)),
+    ) {
+        Column(Modifier.padding(14.dp)) {
+            Text(
+                text = stringResource(R.string.logs_title),
+                color = InkSecondary,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Spacer(Modifier.height(7.dp))
+            lines.forEach { line ->
+                Text(
+                    text = line,
+                    color = InkMuted,
+                    fontSize = 10.sp,
+                    lineHeight = 15.sp,
+                    fontFamily = FontFamily.Monospace,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ImportDialog(
+    initialText: String,
+    onDismiss: () -> Unit,
+    onImport: (String) -> String?,
+) {
+    val context = LocalContext.current
+    val resources = LocalResources.current
+    var text by remember(initialText) { mutableStateOf(initialText) }
+    var error by remember(initialText) { mutableStateOf<String?>(null) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Color.White,
+        shape = RoundedCornerShape(28.dp),
+        title = {
+            Text(
+                text = stringResource(R.string.import_link),
+                color = Ink,
+                fontWeight = FontWeight.Bold,
+            )
+        },
+        text = {
+            Column {
+                OutlinedTextField(
+                    value = text,
+                    onValueChange = {
+                        text = it
+                        error = null
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 150.dp),
+                    placeholder = { Text(stringResource(R.string.import_link_hint)) },
+                    maxLines = 8,
+                    shape = RoundedCornerShape(18.dp),
+                )
+                if (error != null) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = error.orEmpty(),
+                        color = Danger,
+                        fontSize = 12.sp,
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TextButton(
+                    onClick = {
+                        val clip = runCatching {
+                            val manager = context.getSystemService(ClipboardManager::class.java)
+                            manager?.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString()
+                        }.getOrNull()
+                        if (clip.isNullOrBlank()) {
+                            error = resources.getString(R.string.paste_empty)
+                        } else {
+                            text = clip
+                            error = null
+                        }
+                    }
+                ) {
+                    Text(stringResource(R.string.paste))
+                }
+                Spacer(Modifier.width(4.dp))
+                Button(
+                    onClick = {
+                        if (text.isBlank()) {
+                            error = resources.getString(R.string.empty_link)
+                        } else {
+                            val err = onImport(text)
+                            if (err == null) onDismiss() else error = err
+                        }
+                    },
+                    shape = RoundedCornerShape(99.dp),
+                ) {
+                    Text(stringResource(R.string.import_link_action))
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.cancel))
+            }
+        },
+    )
+}

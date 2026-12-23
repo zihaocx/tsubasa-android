@@ -1,0 +1,358 @@
+package com.tsubasa.android.vpn
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.net.VpnService
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
+import androidx.core.content.ContextCompat
+import com.tsubasa.android.MainActivity
+import com.tsubasa.android.R
+import com.tsubasa.android.data.ProfileStore
+import com.tsubasa.android.data.TunnelProfile
+import com.tsubasa.android.engine.Engine
+import com.tsubasa.android.engine.Events
+import com.tsubasa.android.engine.Protector
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.Inet4Address
+import java.net.Inet6Address
+import java.net.InetAddress
+import java.util.concurrent.atomic.AtomicInteger
+
+/**
+ * Android VPN service around the tsubasa TUN client.
+ *
+ * The service owns VpnService.Builder/routing, resolves server host names
+ * before the VPN comes up, protects every tsubasa wire socket through the
+ * Protector callback, and hands the TUN fd to the Go engine.
+ */
+class TsubasaVpnService : VpnService() {
+    companion object {
+        private const val CHANNEL_ID = "tsubasa_vpn"
+        private const val NOTIFICATION_ID = 31029
+        const val ACTION_CONNECT = "com.tsubasa.android.action.CONNECT"
+        const val ACTION_DISCONNECT = "com.tsubasa.android.action.DISCONNECT"
+        const val EXTRA_PROFILE_ID = "profile_id"
+
+        fun connect(context: Context, profileId: String) {
+            val intent = Intent(context, TsubasaVpnService::class.java)
+                .setAction(ACTION_CONNECT)
+                .putExtra(EXTRA_PROFILE_ID, profileId)
+            ContextCompat.startForegroundService(context, intent)
+        }
+
+        fun disconnect(context: Context) {
+            val intent = Intent(context, TsubasaVpnService::class.java)
+                .setAction(ACTION_DISCONNECT)
+            context.startService(intent)
+        }
+    }
+
+    private val sessionIds = AtomicInteger(0)
+    @Volatile private var activeSessionId = 0
+    @Volatile private var stopping = false
+    private var worker: Thread? = null
+    private var connectingThread: Thread? = null
+
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    override fun onCreate() {
+        super.onCreate()
+        val channel = NotificationChannel(
+            CHANNEL_ID,
+            getString(R.string.app_name),
+            NotificationManager.IMPORTANCE_LOW,
+        ).apply {
+            description = getString(R.string.notification_channel)
+            setShowBadge(false)
+        }
+        getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent == null) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        when (intent.action) {
+            ACTION_CONNECT -> {
+                val id = intent.getStringExtra(EXTRA_PROFILE_ID)
+                if (id.isNullOrBlank()) {
+                    finishWithError("缺少线路 ID")
+                } else {
+                    connectProfile(id)
+                }
+            }
+            ACTION_DISCONNECT -> disconnectNow()
+        }
+        return START_NOT_STICKY
+    }
+
+    override fun onRevoke() {
+        disconnectNow()
+        super.onRevoke()
+    }
+
+    override fun onDestroy() {
+        if (!stopping) {
+            stopping = true
+            activeSessionId = sessionIds.incrementAndGet()
+            runCatching { Engine.stop() }
+            VpnStatus.setDisconnected()
+        }
+        super.onDestroy()
+    }
+
+    private fun connectProfile(profileId: String) {
+        if (activeSessionId != 0 && !stopping) return
+        stopping = false
+        val session = sessionIds.incrementAndGet()
+        activeSessionId = session
+        VpnStatus.setConnecting(profileId)
+        // Must be called promptly after startForegroundService, even if the
+        // profile lookup below fails.
+        startVpnForeground(getString(R.string.notification_connecting, profileId))
+        val profile = ProfileStore.find(profileId)
+        if (profile == null) {
+            finishWithError("找不到这条线路")
+            return
+        }
+        VpnStatus.addLog("准备连接 ${profile.name}")
+        updateNotification(getString(R.string.notification_connecting, profile.name))
+
+        connectingThread = Thread({
+            try {
+                val endpoints = resolveEndpoints(profile)
+                mainHandler.post {
+                    if (!stopping && activeSessionId == session) {
+                        establishAndStart(session, profile, endpoints)
+                    }
+                }
+            } catch (t: Throwable) {
+                mainHandler.post {
+                    if (activeSessionId == session) {
+                        finishWithError(t.message ?: "解析服务器地址失败")
+                    }
+                }
+            }
+        }, "tsubasa-connect").apply { start() }
+    }
+
+    /** Runs on the main thread: VpnService.Builder is small and purely local. */
+    private fun establishAndStart(
+        session: Int,
+        profile: TunnelProfile,
+        endpoints: List<String>,
+    ) {
+        if (stopping || activeSessionId != session) return
+        val pfd = try {
+            val builder = Builder()
+                .setSession("Tsubasa")
+                .setMtu(profile.tunMtu)
+                .setBlocking(false)
+            addCidrAddress(builder, profile.tunAddr)
+            builder.addRoute("0.0.0.0", 0)
+            if (profile.tunAddr6.isNotBlank()) {
+                addCidrAddress(builder, profile.tunAddr6)
+                builder.addRoute("::", 0)
+            }
+            profile.dns.forEach { dns ->
+                runCatching { builder.addDnsServer(dns) }
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                builder.setMetered(false)
+            }
+            builder.establish()
+        } catch (t: Throwable) {
+            null
+        }
+        if (pfd == null) {
+            finishWithError("建立 VPN/TUN 失败，请检查 VPN 权限和 tunAddr 配置")
+            return
+        }
+        val tunFd = pfd.detachFd()
+        val configJson = engineConfig(profile, endpoints).toString()
+
+        val protector = object : Protector {
+            override fun protect(fd: Long): Boolean = this@TsubasaVpnService.protect(fd.toInt())
+        }
+        val events = object : Events {
+            override fun onLog(line: String) {
+                VpnStatus.addLog(line)
+            }
+
+            override fun onState(state: String) {
+                if (session != activeSessionId || stopping) return
+                if (state == "connected") {
+                    mainHandler.post {
+                        if (session == activeSessionId && !stopping) {
+                            VpnStatus.setConnected(profile.id)
+                            VpnStatus.addLog("已连接 ${profile.name}")
+                            updateNotification(getString(R.string.notification_connected, profile.name))
+                        }
+                    }
+                }
+            }
+        }
+
+        worker = Thread({
+            var errorMessage: String? = null
+            try {
+                Engine.start(configJson, tunFd.toLong(), protector, events)
+            } catch (t: Throwable) {
+                errorMessage = t.message ?: "tsubasa 引擎异常"
+            }
+            mainHandler.post {
+                finishEngine(session, errorMessage)
+            }
+        }, "tsubasa-engine").apply { start() }
+    }
+
+    private fun engineConfig(profile: TunnelProfile, endpoints: List<String>): JSONObject =
+        JSONObject().apply {
+            put("name", profile.name)
+            put("servers", JSONArray(endpoints))
+            put("password", profile.password)
+            put("fec", profile.fec)
+            put("fecGen", profile.fecGen)
+            put("fecMin", profile.fecMin)
+            put("fecTarget", profile.fecTarget)
+            put("harq", profile.harq)
+            put("paths", profile.paths)
+            put("obfs", profile.obfs)
+            put("obfsPrefix", profile.obfsPrefix)
+            put("transport", profile.transport)
+            put("wireMtu", profile.wireMtu)
+            put("reorder", profile.reorder)
+            put("keepaliveSeconds", profile.keepaliveSeconds)
+            put("hopSeconds", profile.hopSeconds)
+            put("tunAddr", profile.tunAddr)
+            put("tunAddr6", profile.tunAddr6)
+            put("blockIPv6", profile.blockIPv6)
+            put("calibrate", profile.calibrate)
+            put("pmtu", profile.pmtu)
+        }
+
+    private fun resolveEndpoints(profile: TunnelProfile): List<String> {
+        val result = LinkedHashSet<String>()
+        for (server in profile.servers) {
+            val colon = server.lastIndexOf(':')
+            require(colon > 0) { "服务器地址格式不对：$server" }
+            val host = server.substring(0, colon).trim('[', ']')
+            val port = server.substring(colon + 1).toIntOrNull()
+                ?: throw IllegalArgumentException("服务器端口无效：$server")
+            val all = InetAddress.getAllByName(host)
+            val selected = all.filterIsInstance<Inet4Address>().ifEmpty { all.toList() }
+            for (address in selected) {
+                val literal = address.hostAddress ?: continue
+                if (address is Inet6Address) {
+                    result.add("[$literal]:$port")
+                } else {
+                    result.add("$literal:$port")
+                }
+            }
+        }
+        require(result.isNotEmpty()) { "没有解析到可用的服务器地址" }
+        return result.toList()
+    }
+
+    private fun addCidrAddress(builder: Builder, cidr: String) {
+        val slash = cidr.indexOf('/')
+        require(slash > 0) { "地址不是 CIDR：$cidr" }
+        val address = InetAddress.getByName(cidr.substring(0, slash))
+        val prefix = cidr.substring(slash + 1).toInt()
+        builder.addAddress(address, prefix)
+    }
+
+    private fun startVpnForeground(text: String) {
+        val notification = buildNotification(text)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            ServiceCompat.startForeground(
+                this,
+                NOTIFICATION_ID,
+                notification,
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE,
+            )
+        } else {
+            startForeground(NOTIFICATION_ID, notification)
+        }
+    }
+
+    private fun updateNotification(text: String) {
+        getSystemService(NotificationManager::class.java)
+            .notify(NOTIFICATION_ID, buildNotification(text))
+    }
+
+    private fun buildNotification(text: String): Notification {
+        val openIntent = Intent(this, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val openPending = PendingIntent.getActivity(
+            this,
+            1,
+            openIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val stopIntent = Intent(this, TsubasaVpnService::class.java).setAction(ACTION_DISCONNECT)
+        val stopPending = PendingIntent.getService(
+            this,
+            2,
+            stopIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        return NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle(getString(R.string.app_name))
+            .setContentText(text)
+            .setContentIntent(openPending)
+            .setOnlyAlertOnce(true)
+            .setOngoing(true)
+            .setCategory(NotificationCompat.CATEGORY_SERVICE)
+            .addAction(0, getString(R.string.disconnect), stopPending)
+            .build()
+    }
+
+    private fun finishWithError(message: String) {
+        stopping = true
+        activeSessionId = sessionIds.incrementAndGet()
+        VpnStatus.setError(message)
+        runCatching { Engine.stop() }
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
+    }
+
+    private fun finishEngine(session: Int, errorMessage: String?) {
+        if (session != activeSessionId) return
+        activeSessionId = sessionIds.incrementAndGet()
+        worker = null
+        if (stopping) {
+            VpnStatus.setDisconnected()
+        } else if (errorMessage != null) {
+            VpnStatus.setError(errorMessage)
+        } else {
+            VpnStatus.setDisconnected()
+        }
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
+    }
+
+    private fun disconnectNow() {
+        if (stopping) return
+        stopping = true
+        activeSessionId = sessionIds.incrementAndGet()
+        connectingThread?.interrupt()
+        runCatching { Engine.stop() }
+        VpnStatus.setDisconnected()
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
+    }
+}
