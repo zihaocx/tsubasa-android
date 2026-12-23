@@ -4,6 +4,13 @@
 
 当前为 **MVP**：非 root、UDP transport、FEC、混淆、全流量 VPN。协议实现来自 vendored 的 tsubasa `v310.29`（wire protocol 2）；Android 端只增加了 TUN fd 接入和 VpnService 适配。
 
+## 下载 APK
+
+- 仓库内直接下载：[Tsubasa-310.29-arm64-debug.apk](Tsubasa-310.29-arm64-debug.apk)
+- 平台：Android 8.0+，arm64-v8a
+- 签名：Debug；SHA-256：`b5cefe89ab9f0a92e15b34c51589e002d49f55197ae340216ae6c3ae4b768243`
+
+
 ## 目录
 
 - `app/` Android 客户端（Kotlin + Jetpack Compose）
