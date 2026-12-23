@@ -64,6 +64,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
@@ -101,6 +102,14 @@ private val Positive = Color(0xFF1F8F73)
 private val Danger = Color(0xFFC65E6B)
 private val PanelShape = RoundedCornerShape(28.dp)
 
+// One shared surface palette for every card on the main screen. Keeping these
+// opaque prevents the background gradient from tinting cards differently.
+private val CardSurface = Color(0xFFFCFDFF)
+private val CardBorder = Color(0xFFE1E8F3)
+private val SoftSurface = Color(0xFFF2F5FB)
+private val SoftBorder = Color(0xFFDDE6F3)
+private val SoftAccent = Color(0xFFEEF3FF)
+
 @Composable
 fun TsubasaTheme(content: @Composable () -> Unit) {
     MaterialTheme(
@@ -120,6 +129,29 @@ fun TsubasaTheme(content: @Composable () -> Unit) {
         ),
         content = content,
     )
+}
+
+@Composable
+private fun UnifiedCard(
+    modifier: Modifier = Modifier,
+    shape: Shape = RoundedCornerShape(22.dp),
+    content: @Composable () -> Unit,
+) {
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .shadow(
+                elevation = 4.dp,
+                shape = shape,
+                ambientColor = Color(0x142A3A63),
+                spotColor = Color(0x182A3A63),
+            )
+            .clip(shape)
+            .background(CardSurface)
+            .border(1.dp, CardBorder, shape),
+    ) {
+        content()
+    }
 }
 
 @Composable
@@ -382,7 +414,7 @@ fun AppScreen() {
 private fun Modifier.backdrop(): Modifier = drawBehind {
     drawRect(
         Brush.verticalGradient(
-            listOf(Color(0xFFF1F5FF), Color(0xFFF8F8FE), Color(0xFFEAF8F3))
+            listOf(Color(0xFFF2F6FF), Color(0xFFF8F9FF), Color(0xFFEDF3FF))
         )
     )
     drawCircle(
@@ -405,7 +437,7 @@ private fun Modifier.backdrop(): Modifier = drawBehind {
     )
     drawCircle(
         brush = Brush.radialGradient(
-            colors = listOf(Color(0xFFD7F4ED), Color.Transparent),
+            colors = listOf(Color(0xFFDDE8FF), Color.Transparent),
             center = Offset(size.width * 0.62f, size.height),
             radius = size.width * 0.9f,
         ),
@@ -425,7 +457,7 @@ private fun Modifier.backdrop(): Modifier = drawBehind {
         style = Stroke(width = 1.dp.toPx()),
     )
     drawCircle(
-        color = Color(0x0F8A6BFF),
+        color = Color(0x124C7DFF),
         radius = 120.dp.toPx(),
         center = Offset(size.width * 0.04f, size.height * 0.58f),
         style = Stroke(width = 1.dp.toPx()),
@@ -548,32 +580,32 @@ private fun HeroCard(
         }
     }
     val statusBg = when {
-        connected || state is VpnState.Connected -> Color.White.copy(alpha = 0.75f)
-        connecting -> Color(0xFFEEF3FF)
+        connected || state is VpnState.Connected -> Color(0xFFEAF5F1)
+        connecting -> SoftAccent
         state is VpnState.Error -> Color(0xFFFFF0F2)
-        else -> Color.White.copy(alpha = 0.72f)
+        else -> SoftSurface
     }
 
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .shadow(
-                elevation = 16.dp,
+                elevation = 10.dp,
                 shape = PanelShape,
-                ambientColor = Color(0x334A62A0),
-                spotColor = Color(0x3A4A62A0),
+                ambientColor = Color(0x1A2A3A63),
+                spotColor = Color(0x1F2A3A63),
             )
             .clip(PanelShape)
             .background(
                 Brush.linearGradient(
                     listOf(
-                        Color(0xFCFCFDFF),
-                        Color(0xCFFFFFFF),
-                        Color(0xE6ECE6FF),
+                        Color(0xFFFFFFFF),
+                        Color(0xFFF9FBFF),
+                        Color(0xFFF1F5FF),
                     )
                 )
             )
-            .border(1.dp, Color.White, PanelShape)
+            .border(1.dp, CardBorder, PanelShape)
     ) {
         Column(Modifier.padding(start = 18.dp, end = 16.dp, top = 16.dp, bottom = 18.dp)) {
             Row(
@@ -592,7 +624,7 @@ private fun HeroCard(
                     modifier = Modifier
                         .clip(RoundedCornerShape(99.dp))
                         .background(statusBg)
-                        .border(1.dp, Color.White.copy(alpha = 0.85f), RoundedCornerShape(99.dp))
+                        .border(1.dp, SoftBorder, RoundedCornerShape(99.dp))
                         .padding(horizontal = 10.dp, vertical = 5.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -663,10 +695,12 @@ private fun HeroCard(
 
 @Composable
 private fun FeatureChip(text: String) {
-    Surface(
-        shape = RoundedCornerShape(99.dp),
-        color = Color.White.copy(alpha = 0.55f),
-        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.8f)),
+    val shape = RoundedCornerShape(99.dp)
+    Box(
+        modifier = Modifier
+            .clip(shape)
+            .background(SoftSurface)
+            .border(1.dp, SoftBorder, shape)
     ) {
         Text(
             text = text,
@@ -689,17 +723,13 @@ private fun PowerButton(
     val description = stringResource(
         if (connectedOrActive) R.string.disconnect else R.string.connect
     )
-    val brush = if (connectedOrActive) {
-        Brush.linearGradient(listOf(Accent, AccentAlt))
-    } else {
-        Brush.linearGradient(listOf(Color(0xFF7F98C9), Color(0xFF6B84B5)))
-    }
+    val brush = Brush.linearGradient(listOf(Accent, AccentAlt))
     Box(
         modifier = Modifier
             .size(74.dp)
             .clip(CircleShape)
-            .background(Color.White.copy(alpha = 0.46f))
-            .border(1.dp, Color.White.copy(alpha = 0.9f), CircleShape)
+            .background(SoftAccent)
+            .border(1.dp, SoftBorder, CircleShape)
             .padding(5.dp),
         contentAlignment = Alignment.Center,
     ) {
@@ -714,7 +744,7 @@ private fun PowerButton(
                 )
                 .clip(CircleShape)
                 .background(brush)
-                .border(1.dp, Color.White.copy(alpha = 0.35f), CircleShape)
+                .border(1.dp, Color(0x55FFFFFF), CircleShape)
                 .clickable(role = Role.Button) { onClick() },
             contentAlignment = Alignment.Center,
         ) {
@@ -738,14 +768,7 @@ private fun PowerButton(
 
 @Composable
 private fun EmptyHero(onImport: () -> Unit) {
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .shadow(12.dp, PanelShape, ambientColor = Color(0x334A62A0))
-            .clip(PanelShape)
-            .background(Color(0xD9FFFFFF))
-            .border(1.dp, Color.White, PanelShape)
-    ) {
+    UnifiedCard(shape = PanelShape) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -756,7 +779,7 @@ private fun EmptyHero(onImport: () -> Unit) {
                 modifier = Modifier
                     .size(56.dp)
                     .clip(CircleShape)
-                    .background(Color(0xFFEEF3FF)),
+                    .background(SoftAccent),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
@@ -810,18 +833,23 @@ private fun ProfileRow(
     onDelete: () -> Unit,
 ) {
     val shape = RoundedCornerShape(22.dp)
-    Surface(
+    Box(
         modifier = Modifier
             .fillMaxWidth()
+            .shadow(
+                elevation = if (selected) 4.dp else 1.dp,
+                shape = shape,
+                ambientColor = Color(0x122A3A63),
+                spotColor = Color(0x162A3A63),
+            )
             .clip(shape)
+            .background(CardSurface)
+            .border(
+                1.dp,
+                if (selected) Accent.copy(alpha = 0.55f) else CardBorder,
+                shape,
+            )
             .clickable(role = Role.RadioButton, onClick = onSelect),
-        shape = shape,
-        color = if (selected) Color(0xE6FFFFFF) else Color(0xA6FFFFFF),
-        border = BorderStroke(
-            1.dp,
-            if (selected) Accent.copy(alpha = 0.38f) else Color.White.copy(alpha = 0.9f),
-        ),
-        shadowElevation = if (selected) 6.dp else 1.dp,
     ) {
         Row(
             modifier = Modifier.padding(start = 13.dp, end = 3.dp, top = 11.dp, bottom = 11.dp),
@@ -835,7 +863,7 @@ private fun ProfileRow(
                         if (selected) {
                             Brush.linearGradient(listOf(Accent, AccentAlt))
                         } else {
-                            Brush.linearGradient(listOf(Color(0xFFEEF3FF), Color(0xFFEEF3FF)))
+                            Brush.linearGradient(listOf(SoftAccent, SoftAccent))
                         }
                     ),
                 contentAlignment = Alignment.Center,
@@ -887,7 +915,7 @@ private fun ProfileRow(
                     modifier = Modifier
                         .size(29.dp)
                         .clip(CircleShape)
-                        .background(Color(0xFFF0F4FF)),
+                        .background(SoftSurface),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
@@ -903,7 +931,7 @@ private fun ProfileRow(
                     modifier = Modifier
                         .size(29.dp)
                         .clip(CircleShape)
-                        .background(Color(0xFFFFF0F2)),
+                        .background(SoftSurface),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
@@ -920,20 +948,14 @@ private fun ProfileRow(
 
 @Composable
 private fun LogsCard(lines: List<String>) {
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(22.dp),
-        color = Color.White.copy(alpha = 0.58f),
-        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.9f)),
-        shadowElevation = 1.dp,
-    ) {
+    UnifiedCard {
         Column(Modifier.padding(horizontal = 15.dp, vertical = 13.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     Modifier
                         .size(6.dp)
                         .clip(CircleShape)
-                        .background(Accent.copy(alpha = 0.7f))
+                        .background(Accent)
                 )
                 Spacer(Modifier.width(6.dp))
                 Text(
@@ -943,24 +965,34 @@ private fun LogsCard(lines: List<String>) {
                     fontWeight = FontWeight.SemiBold,
                 )
             }
-            Spacer(Modifier.height(7.dp))
-            if (lines.isEmpty()) {
-                Text(
-                    text = stringResource(R.string.no_logs),
-                    color = InkMuted,
-                    fontSize = 11.sp,
-                )
-            } else {
-                lines.forEach { line ->
+            Spacer(Modifier.height(9.dp))
+            val panelShape = RoundedCornerShape(14.dp)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(panelShape)
+                    .background(SoftSurface)
+                    .border(1.dp, SoftBorder, panelShape)
+                    .padding(horizontal = 11.dp, vertical = 9.dp)
+            ) {
+                if (lines.isEmpty()) {
                     Text(
-                        text = line,
+                        text = stringResource(R.string.no_logs),
                         color = InkMuted,
-                        fontSize = 10.sp,
-                        lineHeight = 15.sp,
-                        fontFamily = FontFamily.Monospace,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
+                        fontSize = 11.sp,
                     )
+                } else {
+                    lines.forEach { line ->
+                        Text(
+                            text = line,
+                            color = InkMuted,
+                            fontSize = 10.sp,
+                            lineHeight = 15.sp,
+                            fontFamily = FontFamily.Monospace,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
             }
         }
@@ -989,20 +1021,14 @@ private fun ConnectionDetailsCard(profile: TunnelProfile) {
     val mtu = stringResource(R.string.details_mtu_value, profile.tunMtu, profile.wireMtu)
     val dns = if (profile.dns.isEmpty()) "—" else profile.dns.joinToString(" · ")
 
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(22.dp),
-        color = Color.White.copy(alpha = 0.58f),
-        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.9f)),
-        shadowElevation = 1.dp,
-    ) {
+    UnifiedCard {
         Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     modifier = Modifier
                         .size(30.dp)
                         .clip(RoundedCornerShape(10.dp))
-                        .background(Color(0xFFEAF0FF)),
+                        .background(SoftAccent),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
@@ -1075,7 +1101,7 @@ private fun DetailDivider() {
         Modifier
             .fillMaxWidth()
             .height(1.dp)
-            .background(Color(0x0D172033))
+            .background(SoftBorder)
     )
 }
 
@@ -1186,16 +1212,20 @@ private fun SplitTunnelPill(
         SplitTunnelMode.EXCLUDE_SELECTED ->
             stringResource(R.string.split_exclude_summary, config.packages.size)
     }
-    val shape = RoundedCornerShape(99.dp)
-    Surface(
+    val shape = RoundedCornerShape(20.dp)
+    Box(
         modifier = Modifier
             .fillMaxWidth()
+            .shadow(
+                elevation = 2.dp,
+                shape = shape,
+                ambientColor = Color(0x122A3A63),
+                spotColor = Color(0x142A3A63),
+            )
             .clip(shape)
+            .background(CardSurface)
+            .border(1.dp, CardBorder, shape)
             .clickable(role = Role.Button, onClick = onClick),
-        shape = shape,
-        color = Color.White.copy(alpha = 0.68f),
-        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.9f)),
-        shadowElevation = 2.dp,
     ) {
         Row(
             modifier = Modifier.padding(start = 12.dp, end = 14.dp, top = 9.dp, bottom = 9.dp),
@@ -1205,7 +1235,7 @@ private fun SplitTunnelPill(
                 modifier = Modifier
                     .size(27.dp)
                     .clip(RoundedCornerShape(9.dp))
-                    .background(Color(0xFFEEF3FF)),
+                    .background(SoftAccent),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
@@ -1270,8 +1300,8 @@ private fun SplitModeChip(
             .clip(shape)
             .clickable(role = Role.RadioButton, onClick = onClick),
         shape = shape,
-        color = if (selected) Accent else Color(0xFFF1F4FA),
-        border = BorderStroke(1.dp, if (selected) Accent else Color(0xFFE1E7F2)),
+        color = if (selected) Accent else SoftSurface,
+        border = BorderStroke(1.dp, if (selected) Accent else SoftBorder),
     ) {
         Box(
             modifier = Modifier.padding(vertical = 8.dp),
@@ -1447,7 +1477,7 @@ private fun SplitTunnelDialog(
                                                 modifier = Modifier
                                                     .size(34.dp)
                                                     .clip(RoundedCornerShape(10.dp))
-                                                    .background(Color(0xFFEEF3FF)),
+                                                    .background(SoftAccent),
                                                 contentAlignment = Alignment.Center,
                                             ) {
                                                 Text(

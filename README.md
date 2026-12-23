@@ -6,11 +6,11 @@
 
 ## 下载 APK
 
-- **当前版本：1.0.1（versionCode 31030）**
-- 仓库内直接下载：[Tsubasa-1.0.1-arm64-debug.apk](Tsubasa-1.0.1-arm64-debug.apk)
-- GitHub Release：[v1.0.1](https://github.com/zihaocx/tsubasa-android/releases/tag/v1.0.1)
+- **当前版本：1.0.2（versionCode 31031）**
+- 仓库内直接下载：[Tsubasa-1.0.2-arm64-debug.apk](Tsubasa-1.0.2-arm64-debug.apk)
+- GitHub Release：[v1.0.2](https://github.com/zihaocx/tsubasa-android/releases/tag/v1.0.2)
 - 平台：Android 8.0+，arm64-v8a
-- 签名：Debug；SHA-256：`52123709a573f097be604cb8113c5a7470a9074561e14d475a25b68db931cb35`
+- 签名：Debug；SHA-256：`d8f6c5f0ce49bc9ede89a9261d68009184e455c286e5a8258ca1eb0f52b60c0d`
 
 
 ## 目录
