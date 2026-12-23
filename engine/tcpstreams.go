@@ -180,6 +180,10 @@ func (r *tcpStreamRouter) onFlow(req *tcp.ForwarderRequest) {
 		req.Complete(true)
 		return
 	}
+	// Capture the four-tuple before Complete releases the request segment:
+	// ForwarderRequest.ID dereferences the segment that Complete clears.
+	id := req.ID()
+	target := net.JoinHostPort(id.LocalAddress.String(), strconv.Itoa(int(id.LocalPort)))
 	var wq waiter.Queue
 	ep, err := req.CreateEndpoint(&wq)
 	if err != nil {
@@ -188,8 +192,6 @@ func (r *tcpStreamRouter) onFlow(req *tcp.ForwarderRequest) {
 		return
 	}
 	req.Complete(false)
-	id := req.ID()
-	target := net.JoinHostPort(id.LocalAddress.String(), strconv.Itoa(int(id.LocalPort)))
 	r.wg.Add(1)
 	go func() {
 		defer r.wg.Done()
