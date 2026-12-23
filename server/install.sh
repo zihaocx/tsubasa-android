@@ -135,10 +135,23 @@ uninstall_all() {
 
 guess_host() {
     if [ -n "$HOST" ]; then return; fi
-    for url in "https://api.ipify.org" "https://ipv4.icanhazip.com" "https://ifconfig.me/ip"; do
-        local ip
+    local ip url
+    for url in \
+        "https://api.ipify.org" \
+        "https://ipv4.icanhazip.com" \
+        "https://ifconfig.me/ip" \
+        "https://checkip.amazonaws.com" \
+        "https://ipinfo.io/ip"; do
         ip=$(curl -4 -fsS --max-time 8 "$url" 2>/dev/null | tr -d '[:space:]' || true)
         if [ -n "$ip" ]; then HOST="$ip"; return; fi
+    done
+    # IPv6-only VPS: fall back to the ordinary address lookup.
+    for url in "https://api64.ipify.org" "https://ifconfig.me/ip"; do
+        ip=$(curl -fsS --max-time 8 "$url" 2>/dev/null | tr -d '[:space:]' || true)
+        if [ -n "$ip" ] && case "$ip" in *:*) true ;; *) false ;; esac; then
+            HOST="$ip"
+            return
+        fi
     done
     die "无法自动识别公网 IP，请用 --host 你的服务器IP或域名 指定"
 }
