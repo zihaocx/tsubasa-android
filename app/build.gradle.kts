@@ -15,8 +15,8 @@ android {
         applicationId = "com.tsubasa.android"
         minSdk = 26
         targetSdk = 37
-        versionCode = 31032
-        versionName = "1.0.3"
+        versionCode = 31033
+        versionName = "1.0.4"
 
         ndk {
             abiFilters += listOf("arm64-v8a")

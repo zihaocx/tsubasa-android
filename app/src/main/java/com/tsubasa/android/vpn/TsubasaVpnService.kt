@@ -271,6 +271,7 @@ class TsubasaVpnService : VpnService() {
             put("reorder", profile.reorder)
             put("keepaliveSeconds", profile.keepaliveSeconds)
             put("hopSeconds", profile.hopSeconds)
+            put("tunMtu", profile.tunMtu)
             put("tunAddr", profile.tunAddr)
             put("tunAddr6", profile.tunAddr6)
             put("blockIPv6", profile.blockIPv6)

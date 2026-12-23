@@ -4,7 +4,7 @@
 
 一个独立的 Android VPN 客户端，使用 [tsubasa](https://github.com/AFK-in-RL/tsubasa) 的 UDP FEC 隧道作为传输层；配套 VPS 一键脚本会安装服务端并生成 `tsubasa://` 链接，App 里粘贴或直接打开链接即可导入。
 
-当前为 **MVP**：非 root、UDP transport、FEC、混淆、全流量 VPN。协议实现来自 vendored 的 tsubasa `v310.29`（wire protocol 2）；Android 端只增加了 TUN fd 接入和 VpnService 适配。
+当前为 **MVP**：非 root、UDP transport、FEC、混淆、全流量 VPN。服务端启用 `-streams` 时，Android 端用 gVisor 用户态 TCP 栈把 TCP 连接转成 tsubasa streams，UDP/ICMP 仍走 packet 模式；协议实现来自 vendored 的 tsubasa `v310.29`（wire protocol 2）。
 
 ## 品牌资源
 
@@ -14,11 +14,11 @@
 
 ## 下载 APK
 
-- **当前版本：1.0.3（versionCode 31032）**
-- 仓库内直接下载：[Tsubasa-1.0.3-arm64-debug.apk](Tsubasa-1.0.3-arm64-debug.apk)
-- GitHub Release：[v1.0.3](https://github.com/zihaocx/tsubasa-android/releases/tag/v1.0.3)
+- **当前版本：1.0.4（versionCode 31033）**
+- 仓库内直接下载：[Tsubasa-1.0.4-arm64-debug.apk](Tsubasa-1.0.4-arm64-debug.apk)
+- GitHub Release：[v1.0.4](https://github.com/zihaocx/tsubasa-android/releases/tag/v1.0.4)
 - 平台：Android 8.0+，arm64-v8a
-- 签名：Debug；SHA-256：`f97b2ffbfa0939055dbfb983bf5bc43ccb44e798823c5d99ce4b39625427c656`
+- 签名：Debug；SHA-256：`ee06ad5360f020feb75e6abe7c7abc7779bbe36138e76a05823a76c844041bd5`
 
 
 ## 目录
@@ -135,8 +135,8 @@ gomobile bind -target=android/arm64 -androidapi=26 \
 - 所有 tsubasa 出站 socket 都会在 connect 前通过 JNI 回调到 `VpnService.protect(fd)`，避免 VPN 回环。
 - 服务器域名在 VPN 启动前解析成 IP，引擎只接收 IP:port；后续不需要客户端侧 DNS（域名流量的 DNS 走隧道到 VPS）。
 - TUN 同时创建 IPv4/IPv6 route；`BlockIPv6` 在客户端本地拒绝 IPv6，引导应用回退 IPv4，避免 IPv6 绕过隧道。
-- 第一版只支持 UDP transport。fake-TCP、QUIC look、streams 客户端、二维码扫描、多客户端订阅会在后续版本完善。
-- 服务端启用了 `-streams`，但当前 Android 客户端以 packet 模式携带 TCP，不协商 streams；这对外是无害的，只是高丢包线路上 TCP 性能不如 yamabiko streams。
+- 第一版只支持 UDP transport。fake-TCP、QUIC look、二维码扫描、多客户端订阅会在后续版本完善。
+- 服务端启用 `-streams` 后，Android 客户端的 TCP 连接会经 gVisor 用户态栈转为 tsubasa streams，绕过 packet 模式下 TCP-over-TCP 的拥塞与重传问题；服务端未启用 `-streams` 时自动回退到 packet 模式。DNS/QUIC/UDP 与 ICMP 始终走 packet 模式。
 - 自签 Debug APK 和正式发行版签名不同；与其它包名/签名版本不能覆盖安装。
 
 ## 许可证

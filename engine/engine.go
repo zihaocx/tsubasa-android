@@ -55,6 +55,7 @@ type Config struct {
 	Reorder          bool     `json:"reorder"`
 	KeepaliveSeconds int      `json:"keepaliveSeconds"`
 	HopSeconds       int      `json:"hopSeconds"`
+	TunMtu           int      `json:"tunMtu"`
 	TunAddr          string   `json:"tunAddr"`
 	TunAddr6         string   `json:"tunAddr6"`
 	BlockIPv6        bool     `json:"blockIPv6"`
@@ -129,6 +130,9 @@ func Start(configJSON string, tunFD int, protector Protector, events Events) err
 	if cfg.WireMtu < 576 || cfg.WireMtu > 9000 {
 		cfg.WireMtu = 1452
 	}
+	if cfg.TunMtu < 576 || cfg.TunMtu > 9000 {
+		cfg.TunMtu = 1380
+	}
 	if cfg.KeepaliveSeconds <= 0 {
 		cfg.KeepaliveSeconds = 15
 	}
@@ -151,6 +155,17 @@ func Start(configJSON string, tunFD int, protector Protector, events Events) err
 		return err
 	}
 
+	// TCP flows are terminated in a userspace stack and carried as tsubasa
+	// streams when the server negotiates CapStream (-streams). When it does
+	// not, the router passes TCP back to the original packet-mode tunnel.
+	streamRouter, err := newTCPStreamRouter(dev, cfg.TunMtu, func(format string, args ...any) {
+		eventLog(events, fmt.Sprintf(format, args...))
+	})
+	if err != nil {
+		return err
+	}
+	defer streamRouter.Close()
+
 	relayCfg := relay.Config{
 		PSK:       crypto.DerivePSK(cfg.Password),
 		MaxWire:   cfg.WireMtu,
@@ -167,6 +182,7 @@ func Start(configJSON string, tunFD int, protector Protector, events Events) err
 		ObfsPrefix: cfg.ObfsPrefix,
 		Transport:  "udp",
 		Reorder:    cfg.Reorder,
+		Router:     streamRouter,
 		Paths:      cfg.Paths,
 		Hop:        time.Duration(cfg.HopSeconds) * time.Second,
 		BlockIPv6:  cfg.BlockIPv6,
@@ -185,6 +201,7 @@ func Start(configJSON string, tunFD int, protector Protector, events Events) err
 	eventLog(events, "connecting to "+strings.Join(cfg.Servers, ", "))
 
 	client := relay.NewTunClient(dev, servers, relayCfg, time.Duration(cfg.KeepaliveSeconds)*time.Second)
+	streamRouter.SetClient(client)
 	started := make(chan error, 1)
 	go func() {
 		started <- client.Start(ctx)
@@ -209,6 +226,11 @@ func Start(configJSON string, tunFD int, protector Protector, events Events) err
 	}
 
 	eventState(events, "connected")
+	if client.StreamsAvailable() {
+		eventLog(events, "TCP streams mode enabled")
+	} else {
+		eventLog(events, "server -streams off: TCP stays in packet mode")
+	}
 	<-ctx.Done()
 	eventState(events, "disconnected")
 	return nil
