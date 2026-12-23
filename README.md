@@ -17,10 +17,16 @@
 要求：Linux x86_64/arm64、root、systemd、TUN 设备。脚本默认安装 Debian/Ubuntu 依赖，也支持 dnf/yum 的依赖安装。
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/zihaocx/tsubasa-android/main/server/install.sh | sudo bash -s -- --host 你的服务器IP或域名
+curl -fsSL https://raw.githubusercontent.com/zihaocx/tsubasa-android/main/server/install.sh | sudo bash
 ```
 
-也可以先 `git clone` 仓库再运行 `sudo bash server/install.sh --host ...`。脚本结束时会直接打印一条 `tsubasa://import/v1/...` 节点链接。
+不传 `--host` 时脚本会访问公网 IP 查询服务自动识别本机公网地址；多出口、NAT 或需要域名时再显式指定：
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/zihaocx/tsubasa-android/main/server/install.sh | sudo bash -s -- --host vpn.example.com
+```
+
+也可以先 `git clone` 仓库再运行 `sudo bash server/install.sh`。脚本结束时会直接打印一条 `tsubasa://import/v1/...` 节点链接。
 
 常用参数：
 
