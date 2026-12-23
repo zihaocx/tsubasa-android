@@ -188,7 +188,9 @@ download_release() {
     (cd "$tmp" && grep -E "[ *]${asset}$" "SHA256SUMS-${VERSION}" | sha256sum -c -) || die "发布包校验失败"
     mkdir -p "$ARCHIVE_DIR"
     tar -xzf "$tmp/$asset" -C "$ARCHIVE_DIR" --strip-components=1
-    [ -x "$ARCHIVE_DIR/tsubasa-tun" ] || die "发布包里没有 tsubasa-tun"
+    # The release tarball ships binaries with mode 0644; existence is what
+    # matters here, and install below sets the executable bit.
+    [ -f "$ARCHIVE_DIR/tsubasa-tun" ] || die "发布包里没有 tsubasa-tun"
     install -m 0755 "$ARCHIVE_DIR/tsubasa-tun" "$BIN"
     install -m 0644 "$ARCHIVE_DIR/LICENSE" /usr/local/share/tsubasa-LICENSE 2>/dev/null || true
     install -m 0644 "$ARCHIVE_DIR/NOTICE" /usr/local/share/tsubasa-NOTICE 2>/dev/null || true
