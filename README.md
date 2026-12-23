@@ -8,7 +8,7 @@
 
 - 仓库内直接下载：[Tsubasa-310.29-arm64-debug.apk](Tsubasa-310.29-arm64-debug.apk)
 - 平台：Android 8.0+，arm64-v8a
-- 签名：Debug；SHA-256：`90d27a4a49da5b0e3ba51a8d956e96936891f91d725e0e45a78c34635ce3e916`
+- 签名：Debug；SHA-256：`cf06afa47cf60a1aba35687903542dc158f9e9f16ed8391924f0af31b80bcee7`
 
 
 ## 目录

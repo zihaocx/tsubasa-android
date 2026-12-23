@@ -32,7 +32,7 @@
     <string name="logs_title">连接日志</string>
     <string name="no_logs">暂无日志</string>
     <string name="link_detected">检测到导入链接</string>
-    <string name="feature_fec">FEC %1$d/%2$d</string>
+    <string name="feature_fec">FEC %1$d</string>
     <string name="feature_paths">%1$d 路</string>
     <string name="feature_obfs">混淆</string>
     <string name="feature_plain">明文</string>
@@ -66,4 +66,21 @@
     <string name="split_empty">请至少选择一个应用</string>
     <string name="split_saved">分应用代理设置已保存</string>
     <string name="split_saved_reconnect">设置已保存，断开重连后生效</string>
+    <string name="details_title">连接参数</string>
+    <string name="details_server">服务器</string>
+    <string name="details_transport">传输</string>
+    <string name="details_paths">并行路径</string>
+    <string name="details_obfs">混淆</string>
+    <string name="details_mtu">MTU</string>
+    <string name="details_dns">DNS</string>
+    <string name="details_udp_fec">UDP · FEC %1$d</string>
+    <string name="details_udp">UDP</string>
+    <string name="details_obfs_on">已开启 · %1$s</string>
+    <string name="details_obfs_off">未开启</string>
+    <string name="details_paths_value">%1$d 路</string>
+    <string name="details_mtu_value">TUN %1$d / 线路 %1$d</string>
+    <string name="details_server_more">%1$s 等 %2$d 个</string>
+    <string name="details_encrypted">加密隧道</string>
+    <string name="footer_privacy">配置仅保存在本机</string>
+    <string name="footer_version">tsubasa 310.29 · wire protocol 2</string>
 </resources>
