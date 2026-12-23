@@ -6,8 +6,10 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.net.VpnService
 import android.os.Build
+import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -37,7 +39,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -95,9 +99,13 @@ import com.tsubasa.android.data.SplitTunnelConfig
 import com.tsubasa.android.data.SplitTunnelMode
 import com.tsubasa.android.data.SplitTunnelStore
 import com.tsubasa.android.data.TunnelProfile
+import com.tsubasa.android.update.AppUpdateInfo
+import com.tsubasa.android.update.OfficialCoreRelease
+import com.tsubasa.android.update.UpdateChecker
 import com.tsubasa.android.vpn.TsubasaVpnService
 import com.tsubasa.android.vpn.VpnState
 import com.tsubasa.android.vpn.VpnStatus
+import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -177,6 +185,7 @@ fun AppScreen() {
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     var showImport by remember { mutableStateOf(false) }
+    var showSettings by remember { mutableStateOf(false) }
     var importSeed by remember { mutableStateOf("") }
     var renameTarget by remember { mutableStateOf<TunnelProfile?>(null) }
     var showSplitTunnel by remember { mutableStateOf(false) }
@@ -246,7 +255,8 @@ fun AppScreen() {
                 onAdd = {
                     importSeed = ""
                     showImport = true
-                }
+                },
+                onSettings = { showSettings = true },
             )
             Spacer(Modifier.height(10.dp))
 
@@ -385,6 +395,10 @@ fun AppScreen() {
                 }
             )
         }
+
+        if (showSettings) {
+            SettingsPanel(onDismiss = { showSettings = false })
+        }
     }
 
     renameTarget?.let { target ->
@@ -485,7 +499,7 @@ private fun Modifier.backdrop(): Modifier = drawBehind {
 }
 
 @Composable
-private fun AppHeader(onAdd: () -> Unit) {
+private fun AppHeader(onAdd: () -> Unit, onSettings: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -532,6 +546,15 @@ private fun AppHeader(onAdd: () -> Unit) {
             )
         }
         Spacer(Modifier.weight(1f))
+        IconButton(onClick = onSettings, modifier = Modifier.size(40.dp)) {
+            Icon(
+                painter = painterResource(R.drawable.ic_settings),
+                contentDescription = "设置",
+                tint = InkMuted,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+        Spacer(Modifier.width(2.dp))
         // A single clipped action: no nested circular Surface/shadow, which
         // used to leave a square-ish halo around the old plus button.
         Box(
@@ -1729,5 +1752,331 @@ private fun CrashBanner(summary: String, onClear: () -> Unit) {
                 overflow = TextOverflow.Ellipsis,
             )
         }
+    }
+}
+
+@Composable
+private fun SettingsPanel(onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var checking by remember { mutableStateOf(false) }
+    var official by remember { mutableStateOf<OfficialCoreRelease?>(null) }
+    var update by remember { mutableStateOf<AppUpdateInfo?>(null) }
+    var checkError by remember { mutableStateOf<String?>(null) }
+    var downloading by remember { mutableStateOf(false) }
+    var actionError by remember { mutableStateOf<String?>(null) }
+    var downloadedFile by remember { mutableStateOf<File?>(null) }
+    var pendingPermissionFile by remember { mutableStateOf<File?>(null) }
+
+    val permissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) {
+        val file = pendingPermissionFile
+        pendingPermissionFile = null
+        if (file != null) {
+            if (UpdateChecker.canInstallPackages(context)) {
+                runCatching { UpdateChecker.installApk(context, file) }.onFailure {
+                    actionError = "打开系统安装器失败：${it.message ?: "未知错误"}"
+                }
+            } else {
+                actionError = "尚未授予安装未知应用权限，请授权后再点安装"
+            }
+        }
+    }
+
+    fun checkUpdates() {
+        if (checking) return
+        checking = true
+        checkError = null
+        scope.launch {
+            val officialResult = UpdateChecker.checkOfficialLatest()
+            val appResult = UpdateChecker.checkAppUpdate()
+            official = officialResult.getOrNull()
+            update = appResult.getOrNull()
+            val errors = buildList {
+                officialResult.exceptionOrNull()?.let {
+                    add("官方核心检查失败：${it.message ?: "网络错误"}")
+                }
+                appResult.exceptionOrNull()?.let {
+                    add("客户端更新信息获取失败：${it.message ?: "网络错误"}")
+                }
+            }
+            checkError = errors.joinToString("\n").ifEmpty { null }
+            checking = false
+        }
+    }
+
+    fun install(file: File) {
+        actionError = null
+        if (!UpdateChecker.canInstallPackages(context)) {
+            pendingPermissionFile = file
+            runCatching {
+                permissionLauncher.launch(UpdateChecker.unknownSourcesSettingsIntent(context))
+            }.onFailure {
+                actionError = "打开系统设置失败：${it.message ?: "未知错误"}"
+            }
+            return
+        }
+        runCatching { UpdateChecker.installApk(context, file) }.onFailure {
+            actionError = "打开系统安装器失败：${it.message ?: "未知错误"}"
+        }
+    }
+
+    fun downloadAndInstall() {
+        val info = update ?: return
+        if (downloading) return
+        downloading = true
+        actionError = null
+        scope.launch {
+            val result = UpdateChecker.downloadApk(context, info)
+            downloading = false
+            result.onSuccess { file ->
+                downloadedFile = file
+                install(file)
+            }.onFailure {
+                actionError = "下载失败：${it.message ?: "网络错误"}"
+            }
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        checkUpdates()
+    }
+
+    BackHandler(onBack = onDismiss)
+
+    val officialNewer = official?.let {
+        UpdateChecker.isNewerVersion(it.version, BuildConfig.CORE_VERSION)
+    } ?: false
+    val appNewer = update?.let {
+        UpdateChecker.isNewerVersion(it.coreVersion, BuildConfig.CORE_VERSION) ||
+            it.versionCode > BuildConfig.VERSION_CODE
+    } ?: false
+
+    Surface(
+        modifier = Modifier
+            .fillMaxSize()
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = {},
+            ),
+        color = Color(0xFFF7F9FE),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .windowInsetsPadding(WindowInsets.safeDrawing)
+                .verticalScroll(rememberScrollState())
+                .padding(20.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = "设置",
+                    color = Ink,
+                    fontSize = 22.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+                Spacer(Modifier.weight(1f))
+                TextButton(onClick = onDismiss) {
+                    Text("关闭")
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                color = CardSurface,
+                shape = RoundedCornerShape(22.dp),
+                border = BorderStroke(1.dp, CardBorder),
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Text(
+                        text = "版本信息",
+                        color = Ink,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    SettingsInfoRow(
+                        label = "App 版本",
+                        value = "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
+                    )
+                    SettingsInfoRow(
+                        label = "核心版本",
+                        value = "tsubasa ${BuildConfig.CORE_VERSION}",
+                    )
+                    SettingsInfoRow(
+                        label = "官方最新核心",
+                        value = when {
+                            official != null -> official?.version.orEmpty()
+                            checking -> "检查中…"
+                            else -> "—"
+                        },
+                    )
+                    if (official != null) {
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = if (officialNewer) {
+                                "官方有新核心 ${official?.version}"
+                            } else {
+                                "官方核心已是最新"
+                            },
+                            color = if (officialNewer) Accent else Color(0xFF15803D),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                    if (checkError != null) {
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = checkError.orEmpty(),
+                            color = Danger,
+                            fontSize = 12.sp,
+                        )
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Button(
+                            onClick = { checkUpdates() },
+                            enabled = !checking,
+                            shape = RoundedCornerShape(99.dp),
+                        ) {
+                            if (checking) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(16.dp),
+                                    strokeWidth = 2.dp,
+                                    color = Color.White,
+                                )
+                            } else {
+                                Text("检查更新")
+                            }
+                        }
+                        if (official?.htmlUrl?.isNotBlank() == true) {
+                            Spacer(Modifier.width(8.dp))
+                            TextButton(onClick = {
+                                runCatching {
+                                    context.startActivity(
+                                        Intent(Intent.ACTION_VIEW, Uri.parse(official?.htmlUrl))
+                                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                    )
+                                }
+                            }) {
+                                Text("官方 Release")
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (update != null && appNewer) {
+                Spacer(Modifier.height(14.dp))
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    color = Color(0xFFF0F7FF),
+                    shape = RoundedCornerShape(22.dp),
+                    border = BorderStroke(1.dp, Color(0xFFCFE2FF)),
+                ) {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        Text(
+                            text = "发现客户端更新",
+                            color = Ink,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = "v${update?.versionName} (${update?.versionCode}) · 核心 ${update?.coreVersion}",
+                            color = Ink,
+                            fontSize = 13.sp,
+                        )
+                        if (!update?.notes.isNullOrBlank()) {
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                text = update?.notes.orEmpty(),
+                                color = InkMuted,
+                                fontSize = 12.sp,
+                                lineHeight = 17.sp,
+                            )
+                        }
+                        Spacer(Modifier.height(12.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Button(
+                                onClick = { downloadAndInstall() },
+                                enabled = !downloading,
+                                shape = RoundedCornerShape(99.dp),
+                            ) {
+                                if (downloading) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(16.dp),
+                                        strokeWidth = 2.dp,
+                                        color = Color.White,
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                    Text("正在下载…")
+                                } else {
+                                    Text("下载并安装")
+                                }
+                            }
+                            if (downloadedFile != null && !downloading) {
+                                Spacer(Modifier.width(8.dp))
+                                TextButton(onClick = {
+                                    downloadedFile?.let { install(it) }
+                                }) {
+                                    Text("重新安装")
+                                }
+                            }
+                        }
+                    }
+                }
+            } else if (official != null && officialNewer) {
+                Spacer(Modifier.height(14.dp))
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    color = CardSurface,
+                    shape = RoundedCornerShape(22.dp),
+                    border = BorderStroke(1.dp, CardBorder),
+                ) {
+                    Text(
+                        text = "官方已有新核心 ${official?.version}，当前客户端更新包尚未适配或发布。",
+                        color = InkMuted,
+                        fontSize = 12.sp,
+                        modifier = Modifier.padding(16.dp),
+                    )
+                }
+            }
+
+            if (actionError != null) {
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    text = actionError.orEmpty(),
+                    color = Danger,
+                    fontSize = 12.sp,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsInfoRow(label: String, value: String) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = label,
+            color = InkMuted,
+            fontSize = 12.sp,
+        )
+        Spacer(Modifier.weight(1f))
+        Text(
+            text = value,
+            color = Ink,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Medium,
+        )
     }
 }

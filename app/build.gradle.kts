@@ -3,6 +3,8 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+val coreVersion = rootProject.file("third_party/tsubasa/tools/release/LAST").readText().trim()
+
 android {
     namespace = "com.tsubasa.android"
     compileSdk {
@@ -15,8 +17,9 @@ android {
         applicationId = "com.tsubasa.android"
         minSdk = 26
         targetSdk = 37
-        versionCode = 31035
-        versionName = "1.0.6"
+        versionCode = 31037
+        versionName = "1.0.8"
+        buildConfigField("String", "CORE_VERSION", "\"$coreVersion\"")
 
         ndk {
             abiFilters += listOf("arm64-v8a")

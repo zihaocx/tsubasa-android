@@ -4,7 +4,7 @@
 
 一个独立的 Android VPN 客户端，使用 [tsubasa](https://github.com/AFK-in-RL/tsubasa) 的 UDP FEC 隧道作为传输层；配套 VPS 一键脚本会安装服务端并生成 `tsubasa://` 链接，App 里粘贴或直接打开链接即可导入。
 
-当前为 **MVP**：非 root、UDP transport、FEC、混淆、全流量 VPN。服务端启用 `-streams` 时，Android 端用 gVisor 用户态 TCP 栈把 TCP 连接转成 tsubasa streams，UDP/ICMP 仍走 packet 模式；协议实现来自 vendored 的 tsubasa `v310.29`（wire protocol 2）。
+当前为 **MVP**：非 root、UDP transport、FEC、混淆、全流量 VPN。服务端启用 `-streams` 时，Android 端用 gVisor 用户态 TCP 栈把 TCP 连接转成 tsubasa streams，UDP/ICMP 仍走 packet 模式；协议实现来自 vendored 的 tsubasa `v310.34`（wire protocol 2）。
 
 ## 品牌资源
 
@@ -14,11 +14,11 @@
 
 ## 下载 APK
 
-- **当前版本：1.0.6（versionCode 31035）**
-- 仓库内直接下载：[Tsubasa-1.0.6-arm64-debug.apk](Tsubasa-1.0.6-arm64-debug.apk)
-- GitHub Release：[v1.0.6](https://github.com/zihaocx/tsubasa-android/releases/tag/v1.0.6)
+- **当前版本：1.0.8（versionCode 31037）**
+- 仓库内直接下载：[Tsubasa-1.0.8-arm64-debug.apk](Tsubasa-1.0.8-arm64-debug.apk)
+- GitHub Release：[v1.0.8](https://github.com/zihaocx/tsubasa-android/releases/tag/v1.0.8)
 - 平台：Android 8.0+，arm64-v8a
-- 签名：Debug；SHA-256：`857bbe08363070f363e9b1f309553f16020963574f7bcaa5224ac3723ccf26ff`
+- 签名：Debug；SHA-256：`6b79826ddd91b294edee91c480a9e5d7a2008f02854b1a07295c206aa9a35f12`
 
 
 ## 目录
@@ -101,6 +101,10 @@ curl -fsSL https://raw.githubusercontent.com/zihaocx/tsubasa-android/main/server
 6. 弹出通知权限（Android 13+）用于显示连接中的前台服务通知。
 
 注册了 `tsubasa://import` deep link：终端/浏览器里点链接也能打开 App 并预填导入框。链接本身是明文 Base64 的 JSON，不是加密数据；App 只保存在应用私有 SharedPreferences，`allowBackup=false`，不会写日志。
+
+## 设置与客户端更新
+
+右上角“设置”页面会显示 App 版本和当前内置的 tsubasa 核心版本，并可检查官方最新核心。客户端更新清单为仓库根目录的 `update.json`：发现新版客户端时，页面会下载对应 APK、校验 SHA-256 并调起 Android 系统安装器。核心和桥接代码仍需随 APK 构建后发布，更新是完整 App 更新。
 
 ## 构建
 

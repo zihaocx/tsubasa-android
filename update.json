@@ -1,0 +1,8 @@
+{
+  "versionName": "1.0.8",
+  "versionCode": 31037,
+  "coreVersion": "310.34",
+  "apkUrl": "https://github.com/zihaocx/tsubasa-android/releases/download/v1.0.8/Tsubasa-1.0.8-arm64-debug.apk",
+  "sha256": "6b79826ddd91b294edee91c480a9e5d7a2008f02854b1a07295c206aa9a35f12",
+  "notes": "核心升级到 tsubasa 310.34；新增设置页，可查看核心版本、检查官方核心更新并下载安装客户端更新。"
+}
