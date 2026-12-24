@@ -14,11 +14,11 @@
 
 ## 下载 APK
 
-- **当前版本：1.0.8（versionCode 31037）**
-- 仓库内直接下载：[Tsubasa-1.0.8-arm64-debug.apk](Tsubasa-1.0.8-arm64-debug.apk)
-- GitHub Release：[v1.0.8](https://github.com/zihaocx/tsubasa-android/releases/tag/v1.0.8)
+- **当前版本：1.0.9（versionCode 31038）**
+- 仓库内直接下载：[Tsubasa-1.0.9-arm64-debug.apk](Tsubasa-1.0.9-arm64-debug.apk)
+- GitHub Release：[v1.0.9](https://github.com/zihaocx/tsubasa-android/releases/tag/v1.0.9)
 - 平台：Android 8.0+，arm64-v8a
-- 签名：Debug；SHA-256：`6b79826ddd91b294edee91c480a9e5d7a2008f02854b1a07295c206aa9a35f12`
+- 签名：Debug；SHA-256：`75617724690b7dedc53f575139ba5fd15523961b65d5e8453a3ede62456da9c6`
 
 
 ## 目录
@@ -101,6 +101,10 @@ curl -fsSL https://raw.githubusercontent.com/zihaocx/tsubasa-android/main/server
 6. 弹出通知权限（Android 13+）用于显示连接中的前台服务通知。
 
 注册了 `tsubasa://import` deep link：终端/浏览器里点链接也能打开 App 并预填导入框。链接本身是明文 Base64 的 JSON，不是加密数据；App 只保存在应用私有 SharedPreferences，`allowBackup=false`，不会写日志。
+
+## 线路切换
+
+已连接或正在连接时，点击另一条线路会自动停止旧引擎并连接新线路，选中状态和节点同步切换。
 
 ## 设置与客户端更新
 

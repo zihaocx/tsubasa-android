@@ -330,7 +330,17 @@ fun AppScreen() {
                         ProfileRow(
                             profile = profile,
                             selected = profile.id == selected?.id,
-                            onSelect = { ProfileStore.select(profile.id) },
+                            onSelect = {
+                                ProfileStore.select(profile.id)
+                                val activeId = when (val state = vpnState) {
+                                    is VpnState.Connected -> state.profileId
+                                    is VpnState.Connecting -> state.profileId
+                                    else -> null
+                                }
+                                if (activeId != null && activeId != profile.id) {
+                                    TsubasaVpnService.switchTo(context, profile.id)
+                                }
+                            },
                             onRename = { renameTarget = profile },
                             onDelete = {
                                 val activeId = when (val state = vpnState) {

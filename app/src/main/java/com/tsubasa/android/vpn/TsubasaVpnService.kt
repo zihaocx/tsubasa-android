@@ -42,12 +42,20 @@ class TsubasaVpnService : VpnService() {
         private const val CHANNEL_ID = "tsubasa_vpn"
         private const val NOTIFICATION_ID = 31029
         const val ACTION_CONNECT = "com.tsubasa.android.action.CONNECT"
+        const val ACTION_SWITCH = "com.tsubasa.android.action.SWITCH"
         const val ACTION_DISCONNECT = "com.tsubasa.android.action.DISCONNECT"
         const val EXTRA_PROFILE_ID = "profile_id"
 
         fun connect(context: Context, profileId: String) {
             val intent = Intent(context, TsubasaVpnService::class.java)
                 .setAction(ACTION_CONNECT)
+                .putExtra(EXTRA_PROFILE_ID, profileId)
+            ContextCompat.startForegroundService(context, intent)
+        }
+
+        fun switchTo(context: Context, profileId: String) {
+            val intent = Intent(context, TsubasaVpnService::class.java)
+                .setAction(ACTION_SWITCH)
                 .putExtra(EXTRA_PROFILE_ID, profileId)
             ContextCompat.startForegroundService(context, intent)
         }
@@ -94,6 +102,14 @@ class TsubasaVpnService : VpnService() {
                     connectProfile(id)
                 }
             }
+            ACTION_SWITCH -> {
+                val id = intent.getStringExtra(EXTRA_PROFILE_ID)
+                if (id.isNullOrBlank()) {
+                    finishWithError("缺少线路 ID")
+                } else {
+                    switchProfile(id)
+                }
+            }
             ACTION_DISCONNECT -> disconnectNow()
         }
         return START_NOT_STICKY
@@ -119,6 +135,14 @@ class TsubasaVpnService : VpnService() {
         stopping = false
         val session = sessionIds.incrementAndGet()
         activeSessionId = session
+        startConnectSession(profileId, session)
+    }
+
+    /**
+     * Starts a new connection. The caller must already have assigned [session]
+     * to activeSessionId; this is shared by normal connect and node switch.
+     */
+    private fun startConnectSession(profileId: String, session: Int) {
         VpnStatus.setConnecting(profileId)
         // Must be called promptly after startForegroundService, even if the
         // profile lookup below fails.
@@ -147,6 +171,49 @@ class TsubasaVpnService : VpnService() {
                 }
             }
         }, "tsubasa-connect").apply { start() }
+    }
+
+    /**
+     * Switches the active tunnel to another profile without tearing down the
+     * VpnService. The old engine is stopped first; the new engine starts only
+     * after the old worker has returned, because Engine.Start is process-wide.
+     */
+    private fun switchProfile(profileId: String) {
+        if (activeSessionId == 0 && worker == null && connectingThread == null) {
+            connectingThread = null
+            stopping = false
+            val session = sessionIds.incrementAndGet()
+            activeSessionId = session
+            startConnectSession(profileId, session)
+            return
+        }
+
+        val generation = sessionIds.incrementAndGet()
+        activeSessionId = generation
+        stopping = false
+        VpnStatus.setConnecting(profileId)
+        ProfileStore.find(profileId)?.let { profile ->
+            VpnStatus.addLog("切换线路：${profile.name}")
+            startVpnForeground(getString(R.string.notification_connecting, profile.name))
+        }
+
+        val oldWorker = worker
+        val oldConnecting = connectingThread
+        connectingThread = null
+        runCatching { oldConnecting?.interrupt() }
+        runCatching { Engine.stop() }
+
+        Thread({
+            try {
+                oldWorker?.join(8000)
+            } catch (_: InterruptedException) {
+            }
+            mainHandler.post {
+                if (stopping || activeSessionId != generation) return@post
+                worker = null
+                startConnectSession(profileId, generation)
+            }
+        }, "tsubasa-switch").start()
     }
 
     /** Runs on the main thread: VpnService.Builder is small and purely local. */
