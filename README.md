@@ -14,11 +14,11 @@
 
 ## 下载 APK
 
-- **当前版本：1.0.9（versionCode 31038）**
-- 仓库内直接下载：[Tsubasa-1.0.9-arm64-debug.apk](Tsubasa-1.0.9-arm64-debug.apk)
-- GitHub Release：[v1.0.9](https://github.com/zihaocx/tsubasa-android/releases/tag/v1.0.9)
+- **当前版本：1.0.10（versionCode 31039）**
+- 仓库内直接下载：[Tsubasa-1.0.10-arm64-debug.apk](Tsubasa-1.0.10-arm64-debug.apk)
+- GitHub Release：[v1.0.10](https://github.com/zihaocx/tsubasa-android/releases/tag/v1.0.10)
 - 平台：Android 8.0+，arm64-v8a
-- 签名：Debug；SHA-256：`75617724690b7dedc53f575139ba5fd15523961b65d5e8453a3ede62456da9c6`
+- 签名：Debug；SHA-256：`0b1dda31240dea2c952f19ce8f982d6a1312d33ac55e170e636a90fb59d8c5ba`
 
 
 ## 目录
@@ -101,6 +101,10 @@ curl -fsSL https://raw.githubusercontent.com/zihaocx/tsubasa-android/main/server
 6. 弹出通知权限（Android 13+）用于显示连接中的前台服务通知。
 
 注册了 `tsubasa://import` deep link：终端/浏览器里点链接也能打开 App 并预填导入框。链接本身是明文 Base64 的 JSON，不是加密数据；App 只保存在应用私有 SharedPreferences，`allowBackup=false`，不会写日志。
+
+## 深海翼主题
+
+界面采用与 Logo 同源的深海军蓝 + 青→紫渐变：连接环整环可点，断开/连接中/已连接分别使用灰蓝、青色旋转弧和绿色辉光；主页只保留连接环、参数胶囊、线路列表和分应用代理入口，日志、连接参数、外观和关于移入设置页。设置页显示 App/核心版本并可检查官方核心与客户端更新。
 
 ## 线路切换
 

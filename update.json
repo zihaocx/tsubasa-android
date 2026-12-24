@@ -1,8 +1,8 @@
 {
-  "versionName": "1.0.9",
-  "versionCode": 31038,
+  "versionName": "1.0.10",
+  "versionCode": 31039,
   "coreVersion": "31034",
-  "apkUrl": "https://github.com/zihaocx/tsubasa-android/releases/download/v1.0.9/Tsubasa-1.0.9-arm64-debug.apk",
-  "sha256": "75617724690b7dedc53f575139ba5fd15523961b65d5e8453a3ede62456da9c6",
-  "notes": "已连接时点击其他线路会自动切换；核心 tsubasa 310.34；设置页支持核心版本检查与客户端内更新。"
+  "apkUrl": "https://github.com/zihaocx/tsubasa-android/releases/download/v1.0.10/Tsubasa-1.0.10-arm64-debug.apk",
+  "sha256": "0b1dda31240dea2c952f19ce8f982d6a1312d33ac55e170e636a90fb59d8c5ba",
+  "notes": "全新深海翼深色主题：连接环、参数胶囊、精简线路卡片、设置/日志/连接参数二级页；显示真实延迟与实时下行速率。"
 }

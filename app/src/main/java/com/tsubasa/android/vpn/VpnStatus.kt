@@ -27,6 +27,10 @@ object VpnStatus {
         state.value = VpnState.Disconnected
     }
 
+    fun clearLogs() {
+        logs.value = emptyList()
+    }
+
     fun setError(message: String) {
         state.value = VpnState.Error(message)
         addLog("错误：$message")

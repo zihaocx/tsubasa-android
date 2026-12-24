@@ -2,6 +2,7 @@ package com.tsubasa.android.ui
 
 import android.Manifest
 import android.app.Activity
+import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
@@ -9,11 +10,22 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.net.VpnService
 import android.os.Build
+import android.os.SystemClock
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -47,6 +59,8 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -57,7 +71,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.lightColorScheme
+import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -71,10 +85,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -99,49 +115,58 @@ import com.tsubasa.android.data.SplitTunnelConfig
 import com.tsubasa.android.data.SplitTunnelMode
 import com.tsubasa.android.data.SplitTunnelStore
 import com.tsubasa.android.data.TunnelProfile
+import com.tsubasa.android.engine.Engine
 import com.tsubasa.android.update.AppUpdateInfo
 import com.tsubasa.android.update.OfficialCoreRelease
 import com.tsubasa.android.update.UpdateChecker
 import com.tsubasa.android.vpn.TsubasaVpnService
 import com.tsubasa.android.vpn.VpnState
 import com.tsubasa.android.vpn.VpnStatus
+import org.json.JSONObject
 import java.io.File
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private val Ink = Color(0xFF172033)
-private val InkSecondary = Color(0xFF56637C)
-private val InkMuted = Color(0xFF8B97AE)
-private val Accent = Color(0xFF4C7DFF)
-private val AccentAlt = Color(0xFF8A6BFF)
-private val Positive = Color(0xFF1F8F73)
-private val Danger = Color(0xFFC65E6B)
-private val PanelShape = RoundedCornerShape(28.dp)
+// “深海翼”主题：与品牌 Logo 同源的深海军蓝 + 青→紫渐变。
+private val Ink = Color(0xFFE8ECFF)
+private val InkSecondary = Color(0xFFA9B8E2)
+private val InkMuted = Color(0xFF8FA3D9)
+private val Accent = Color(0xFF2E7CF6)
+private val AccentAlt = Color(0xFF7C3AED)
+private val AccentCyan = Color(0xFF00E5FF)
+private val Positive = Color(0xFF22C55E)
+private val Danger = Color(0xFFF87171)
+private val RingOff = Color(0xFF33406E)
+private val DarkTop = Color(0xFF101736)
+private val DarkBottom = Color(0xFF070B24)
+private val DarkDialog = Color(0xFF101832)
+private val PanelShape = RoundedCornerShape(24.dp)
 
-// One shared surface palette for every card on the main screen. Keeping these
-// opaque prevents the background gradient from tinting cards differently.
-private val CardSurface = Color(0xFFFCFDFF)
-private val CardBorder = Color(0xFFE1E8F3)
-private val SoftSurface = Color(0xFFF2F5FB)
-private val SoftBorder = Color(0xFFDDE6F3)
-private val SoftAccent = Color(0xFFEEF3FF)
+// Cards use 7% white over the navy gradient, as specified by the design.
+private val CardSurface = Color.White.copy(alpha = 0.07f)
+private val CardBorder = Color.White.copy(alpha = 0.10f)
+private val SoftSurface = Color.White.copy(alpha = 0.06f)
+private val SoftBorder = Color.White.copy(alpha = 0.10f)
+private val SoftAccent = Color(0x1F2E7CF6)
 
 @Composable
 fun TsubasaTheme(content: @Composable () -> Unit) {
     MaterialTheme(
-        colorScheme = lightColorScheme(
+        colorScheme = darkColorScheme(
             primary = Accent,
             onPrimary = Color.White,
-            primaryContainer = Color(0xFFE3EBFF),
-            onPrimaryContainer = Color(0xFF142350),
-            background = Color(0xFFF4F6FB),
+            primaryContainer = Color(0xFF16356B),
+            onPrimaryContainer = Ink,
+            background = DarkBottom,
             onBackground = Ink,
-            surface = Color.White,
+            surface = DarkDialog,
             onSurface = Ink,
-            surfaceVariant = Color(0xFFE8EDF7),
-            onSurfaceVariant = InkSecondary,
-            outline = Color(0xFFDCE3EF),
+            surfaceVariant = Color(0xFF1B2748),
+            onSurfaceVariant = InkMuted,
+            outline = CardBorder,
             error = Danger,
         ),
         content = content,
@@ -191,6 +216,9 @@ fun AppScreen() {
     var showSplitTunnel by remember { mutableStateOf(false) }
     var pendingConnectId by remember { mutableStateOf<String?>(null) }
     var crashText by remember { mutableStateOf(CrashLog.last?.let(::crashSummary)) }
+    val statsConnected = vpnState is VpnState.Connected
+    var liveLatency by remember { mutableStateOf<Int?>(null) }
+    var liveDownRate by remember { mutableStateOf<Long?>(null) }
 
     val notificationLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -239,6 +267,42 @@ fun AppScreen() {
         }
     }
 
+    LaunchedEffect(statsConnected) {
+        if (!statsConnected) {
+            liveLatency = null
+            liveDownRate = null
+            return@LaunchedEffect
+        }
+        var lastBytes: Long? = null
+        var lastAt = 0L
+        while (true) {
+            val raw = withContext(Dispatchers.IO) {
+                runCatching { Engine.stats() }.getOrNull()
+            }
+            if (!raw.isNullOrBlank()) {
+                runCatching {
+                    val obj = JSONObject(raw)
+                    val latency = obj.optInt("latencyMs", 0)
+                    if (latency > 0) liveLatency = latency
+                    val down = obj.optLong("bytesDown", -1L)
+                    if (down >= 0) {
+                        val now = SystemClock.elapsedRealtime()
+                        val previous = lastBytes
+                        if (previous != null && now > lastAt) {
+                            val seconds = (now - lastAt) / 1000.0
+                            if (seconds > 0) {
+                                liveDownRate = ((down - previous).coerceAtLeast(0) / seconds).toLong()
+                            }
+                        }
+                        lastBytes = down
+                        lastAt = now
+                    }
+                }
+            }
+            delay(1000)
+        }
+    }
+
     Box(modifier = Modifier.fillMaxSize()) {
         Box(
             modifier = Modifier
@@ -280,6 +344,8 @@ fun AppScreen() {
                         HeroCard(
                             profile = selected,
                             state = vpnState,
+                            logs = logs,
+                            liveLatencyMs = liveLatency,
                             onPower = {
                                 when (vpnState) {
                                     is VpnState.Connected, is VpnState.Connecting ->
@@ -299,11 +365,8 @@ fun AppScreen() {
                 }
 
                 if (selected != null) {
-                    item(key = "split") {
-                        SplitTunnelPill(
-                            config = splitConfig,
-                            onClick = { showSplitTunnel = true },
-                        )
+                    item(key = "pills") {
+                        ParameterPills(selected, statsConnected, liveDownRate)
                     }
                     item(key = "profiles_header") {
                         Row(
@@ -361,16 +424,12 @@ fun AppScreen() {
                             }
                         )
                     }
-                    item(key = "logs") {
-                        LogsCard(logs.takeLast(5))
+                    item(key = "split") {
+                        SplitTunnelPill(
+                            config = splitConfig,
+                            onClick = { showSplitTunnel = true },
+                        )
                     }
-                    item(key = "details") {
-                        ConnectionDetailsCard(selected)
-                    }
-                }
-
-                item(key = "footer") {
-                    FooterNote()
                 }
             }
         }
@@ -407,7 +466,10 @@ fun AppScreen() {
         }
 
         if (showSettings) {
-            SettingsPanel(onDismiss = { showSettings = false })
+            SettingsPanel(
+                profile = selected,
+                onDismiss = { showSettings = false },
+            )
         }
     }
 
@@ -457,54 +519,30 @@ fun AppScreen() {
 
 private fun Modifier.backdrop(): Modifier = drawBehind {
     drawRect(
-        Brush.verticalGradient(
-            listOf(Color(0xFFF2F6FF), Color(0xFFF8F9FF), Color(0xFFEDF3FF))
+        Brush.linearGradient(
+            colors = listOf(DarkTop, Color(0xFF0B1230), DarkBottom),
+            start = Offset(0f, 0f),
+            end = Offset(size.width, size.height),
         )
     )
+    // Subtle cyan/violet atmosphere, kept well below the card contrast.
     drawCircle(
         brush = Brush.radialGradient(
-            colors = listOf(Color(0xFFDCE7FF), Color.Transparent),
-            center = Offset(size.width, 0f),
-            radius = size.width * 0.95f,
-        ),
-        radius = size.width * 0.95f,
-        center = Offset(size.width, 0f),
-    )
-    drawCircle(
-        brush = Brush.radialGradient(
-            colors = listOf(Color(0xFFE8E0FF), Color.Transparent),
-            center = Offset(-size.width * 0.12f, size.height * 0.30f),
-            radius = size.width * 0.75f,
-        ),
-        radius = size.width * 0.75f,
-        center = Offset(-size.width * 0.12f, size.height * 0.30f),
-    )
-    drawCircle(
-        brush = Brush.radialGradient(
-            colors = listOf(Color(0xFFDDE8FF), Color.Transparent),
-            center = Offset(size.width * 0.62f, size.height),
+            colors = listOf(Color(0x1F00E5FF), Color.Transparent),
+            center = Offset(size.width * 0.92f, 0f),
             radius = size.width * 0.9f,
         ),
         radius = size.width * 0.9f,
-        center = Offset(size.width * 0.62f, size.height),
+        center = Offset(size.width * 0.92f, 0f),
     )
     drawCircle(
-        color = Color(0x144C7DFF),
-        radius = 190.dp.toPx(),
-        center = Offset(size.width * 0.92f, size.height * 0.10f),
-        style = Stroke(width = 1.dp.toPx()),
-    )
-    drawCircle(
-        color = Color(0x0C4C7DFF),
-        radius = 260.dp.toPx(),
-        center = Offset(size.width * 0.92f, size.height * 0.10f),
-        style = Stroke(width = 1.dp.toPx()),
-    )
-    drawCircle(
-        color = Color(0x124C7DFF),
-        radius = 120.dp.toPx(),
-        center = Offset(size.width * 0.04f, size.height * 0.58f),
-        style = Stroke(width = 1.dp.toPx()),
+        brush = Brush.radialGradient(
+            colors = listOf(Color(0x147C3AED), Color.Transparent),
+            center = Offset(size.width * 0.08f, size.height * 0.78f),
+            radius = size.width * 0.9f,
+        ),
+        radius = size.width * 0.9f,
+        center = Offset(size.width * 0.08f, size.height * 0.78f),
     )
 }
 
@@ -516,33 +554,21 @@ private fun AppHeader(onAdd: () -> Unit, onSettings: () -> Unit) {
             .height(62.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(
+        Image(
+            painter = painterResource(R.drawable.brand_logo),
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
             modifier = Modifier
-                .size(42.dp)
-                .shadow(
-                    elevation = 8.dp,
-                    shape = RoundedCornerShape(14.dp),
-                    ambientColor = Color(0x554C7DFF),
-                    spotColor = Color(0x554C7DFF),
-                )
-                .clip(RoundedCornerShape(14.dp))
-                .background(Color(0xFF0B1028)),
-            contentAlignment = Alignment.Center,
-        ) {
-            Image(
-                painter = painterResource(R.drawable.brand_logo),
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-            )
-        }
+                .size(44.dp)
+                .clip(RoundedCornerShape(13.dp)),
+        )
         Spacer(Modifier.width(11.dp))
         Column {
             Text(
                 text = "tsubasa",
                 color = Ink,
-                fontSize = 21.sp,
-                lineHeight = 23.sp,
+                fontSize = 22.sp,
+                lineHeight = 24.sp,
                 fontWeight = FontWeight.Bold,
                 letterSpacing = (-0.4).sp,
             )
@@ -556,29 +582,37 @@ private fun AppHeader(onAdd: () -> Unit, onSettings: () -> Unit) {
             )
         }
         Spacer(Modifier.weight(1f))
-        IconButton(onClick = onSettings, modifier = Modifier.size(40.dp)) {
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .clip(CircleShape)
+                .background(Color.White.copy(alpha = 0.07f))
+                .border(1.dp, CardBorder, CircleShape)
+                .clickable(role = Role.Button, onClick = onSettings),
+            contentAlignment = Alignment.Center,
+        ) {
             Icon(
                 painter = painterResource(R.drawable.ic_settings),
                 contentDescription = "设置",
-                tint = InkMuted,
+                tint = Color(0xFFAFC2F0),
                 modifier = Modifier.size(20.dp),
             )
         }
-        Spacer(Modifier.width(2.dp))
+        Spacer(Modifier.width(8.dp))
         // A single clipped action: no nested circular Surface/shadow, which
         // used to leave a square-ish halo around the old plus button.
         Box(
             modifier = Modifier
                 .shadow(
-                    elevation = 6.dp,
-                    shape = RoundedCornerShape(16.dp),
-                    ambientColor = Color(0x334C7DFF),
-                    spotColor = Color(0x334C7DFF),
+                    elevation = 8.dp,
+                    shape = RoundedCornerShape(99.dp),
+                    ambientColor = Color(0x552E7CF6),
+                    spotColor = Color(0x552E7CF6),
                 )
-                .clip(RoundedCornerShape(16.dp))
+                .clip(RoundedCornerShape(99.dp))
                 .background(Brush.linearGradient(listOf(Accent, AccentAlt)))
                 .clickable(role = Role.Button, onClick = onAdd)
-                .padding(horizontal = 14.dp, vertical = 10.dp)
+                .padding(horizontal = 16.dp, vertical = 10.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
@@ -603,147 +637,232 @@ private fun AppHeader(onAdd: () -> Unit, onSettings: () -> Unit) {
 private fun HeroCard(
     profile: TunnelProfile,
     state: VpnState,
+    logs: List<String>,
+    liveLatencyMs: Int?,
     onPower: () -> Unit,
 ) {
-    val connected = state is VpnState.Connected && state.profileId == profile.id
-    val connecting = state is VpnState.Connecting && state.profileId == profile.id
-    val active = state is VpnState.Connected || state is VpnState.Connecting
-    val statusText: String
-    val statusColor: Color
-    when {
-        connected -> {
-            statusText = stringResource(R.string.status_connected)
-            statusColor = Positive
-        }
-        connecting -> {
-            statusText = stringResource(R.string.status_connecting)
-            statusColor = Accent
-        }
-        state is VpnState.Error -> {
-            statusText = stringResource(R.string.status_error)
-            statusColor = Danger
-        }
-        state is VpnState.Connected -> {
-            statusText = stringResource(R.string.status_connected_other)
-            statusColor = Positive
-        }
-        else -> {
-            statusText = stringResource(R.string.status_disconnected)
-            statusColor = InkMuted
+    val connected = state is VpnState.Connected
+    val connecting = state is VpnState.Connecting
+    val error = state as? VpnState.Error
+    val ringTarget = when {
+        connected -> Positive
+        connecting -> AccentCyan
+        error != null -> Danger
+        else -> RingOff
+    }
+    val ringColor by animateColorAsState(
+        targetValue = ringTarget,
+        animationSpec = tween(durationMillis = 300),
+        label = "connection-ring-color",
+    )
+    val infinite = rememberInfiniteTransition(label = "connection-ring")
+    val spin by infinite.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1100, easing = LinearEasing),
+        ),
+        label = "connection-ring-spin",
+    )
+    val pulse by infinite.animateFloat(
+        initialValue = 0.55f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 2000),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "connection-ring-pulse",
+    )
+    val glow = when {
+        connected -> pulse
+        connecting -> 0.9f
+        else -> 0f
+    }
+    val logLatency = remember(logs) { averageLatencyMs(logs) }
+    val latency = liveLatencyMs ?: logLatency
+    var connectedSince by remember { mutableStateOf<Long?>(null) }
+    var nowMs by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(connected) {
+        if (connected) {
+            connectedSince = System.currentTimeMillis()
+            while (true) {
+                nowMs = System.currentTimeMillis()
+                delay(1000)
+            }
+        } else {
+            connectedSince = null
         }
     }
-    val statusBg = when {
-        connected || state is VpnState.Connected -> Color(0xFFEAF5F1)
-        connecting -> SoftAccent
-        state is VpnState.Error -> Color(0xFFFFF0F2)
-        else -> SoftSurface
-    }
+    val duration = connectedSince?.let { formatDuration(nowMs - it) }.orEmpty()
 
-    Box(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .shadow(
-                elevation = 10.dp,
-                shape = PanelShape,
-                ambientColor = Color(0x1A2A3A63),
-                spotColor = Color(0x1F2A3A63),
-            )
-            .clip(PanelShape)
-            .background(
-                Brush.linearGradient(
-                    listOf(
-                        Color(0xFFFFFFFF),
-                        Color(0xFFF9FBFF),
-                        Color(0xFFF1F5FF),
-                    )
-                )
-            )
-            .border(1.dp, CardBorder, PanelShape)
+            .padding(top = 10.dp, bottom = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Column(Modifier.padding(start = 18.dp, end = 16.dp, top = 16.dp, bottom = 18.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = stringResource(R.string.current_profile),
-                    color = InkMuted,
-                    fontSize = 10.5.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    letterSpacing = 1.1.sp,
-                )
-                Spacer(Modifier.weight(1f))
-                Row(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(99.dp))
-                        .background(statusBg)
-                        .border(1.dp, SoftBorder, RoundedCornerShape(99.dp))
-                        .padding(horizontal = 10.dp, vertical = 5.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Box(
-                        Modifier
-                            .size(6.dp)
-                            .clip(CircleShape)
-                            .background(statusColor)
+        Box(
+            modifier = Modifier
+                .size(148.dp)
+                .clip(CircleShape)
+                .clickable(role = Role.Button, onClick = onPower),
+            contentAlignment = Alignment.Center,
+        ) {
+            Canvas(Modifier.fillMaxSize()) {
+                val stroke = 4.dp.toPx()
+                val radius = size.minDimension / 2f - 10.dp.toPx()
+                val center = Offset(size.width / 2f, size.height / 2f)
+                val arcSize = Size(radius * 2f, radius * 2f)
+                val arcTopLeft = Offset(center.x - radius, center.y - radius)
+                if (glow > 0f) {
+                    drawCircle(
+                        color = ringColor.copy(alpha = 0.10f * glow),
+                        radius = radius + 4.dp.toPx(),
+                        style = Stroke(width = 22.dp.toPx()),
                     )
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        text = statusText,
-                        color = statusColor,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
+                    drawCircle(
+                        color = ringColor.copy(alpha = 0.18f * glow),
+                        radius = radius,
+                        style = Stroke(width = 11.dp.toPx()),
+                    )
+                }
+                drawCircle(
+                    color = ringColor,
+                    radius = radius,
+                    style = Stroke(width = stroke),
+                )
+                if (connecting) {
+                    drawArc(
+                        color = Color(0xFFD7FAFF),
+                        startAngle = spin,
+                        sweepAngle = 78f,
+                        useCenter = false,
+                        topLeft = arcTopLeft,
+                        size = arcSize,
+                        style = Stroke(width = stroke, cap = StrokeCap.Round),
                     )
                 }
             }
-
-            Spacer(Modifier.height(13.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        text = profile.name,
-                        color = Ink,
-                        fontSize = 25.sp,
-                        lineHeight = 30.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = (-0.4).sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Spacer(Modifier.height(5.dp))
-                    Text(
-                        text = profile.servers.firstOrNull().orEmpty(),
-                        color = InkMuted,
-                        fontSize = 11.5.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Spacer(Modifier.height(11.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        if (profile.fec) {
-                            FeatureChip(
-                                stringResource(R.string.feature_fec, profile.fecGen)
-                            )
-                        } else {
-                            FeatureChip(stringResource(R.string.feature_plain))
-                        }
-                        FeatureChip(stringResource(R.string.feature_paths, profile.paths))
-                        if (profile.obfs) FeatureChip(stringResource(R.string.feature_obfs))
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                when {
+                    connected -> {
+                        Text(
+                            text = latency?.let { "$it ms" } ?: "已连接",
+                            color = Ink,
+                            fontSize = 30.sp,
+                            lineHeight = 34.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = if (duration.isNotEmpty()) "已连接 · $duration" else "已连接",
+                            color = InkSecondary,
+                            fontSize = 10.5.sp,
+                        )
+                        Text(
+                            text = "点按断开",
+                            color = InkMuted,
+                            fontSize = 10.5.sp,
+                        )
+                    }
+                    connecting -> {
+                        Text(
+                            text = "连接中…",
+                            color = Ink,
+                            fontSize = 25.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Spacer(Modifier.height(5.dp))
+                        Text(
+                            text = "正在建立隧道",
+                            color = InkSecondary,
+                            fontSize = 11.5.sp,
+                        )
+                        Text(
+                            text = "点按取消",
+                            color = InkMuted,
+                            fontSize = 10.5.sp,
+                        )
+                    }
+                    error != null -> {
+                        Text(
+                            text = "连接失败",
+                            color = Ink,
+                            fontSize = 23.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = "点按重试",
+                            color = InkMuted,
+                            fontSize = 10.5.sp,
+                        )
+                    }
+                    else -> {
+                        Text(
+                            text = "未连接",
+                            color = Ink,
+                            fontSize = 29.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Spacer(Modifier.height(5.dp))
+                        Text(
+                            text = "点按连接",
+                            color = InkMuted,
+                            fontSize = 12.sp,
+                        )
                     }
                 }
-                Spacer(Modifier.width(10.dp))
-                PowerButton(
-                    connectedOrActive = active,
-                    connecting = connecting,
-                    onClick = onPower,
-                )
+            }
+        }
+        if (error != null) {
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = error.message,
+                color = Danger,
+                fontSize = 11.sp,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = 20.dp),
+            )
+            TextButton(onClick = onPower) {
+                Text("重试", color = AccentCyan)
             }
         }
     }
+}
+
+@Composable
+private fun ParameterPills(profile: TunnelProfile, connected: Boolean, downRate: Long?) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.Center,
+    ) {
+        if (profile.fec) {
+            FeatureChip(stringResource(R.string.feature_fec, profile.fecGen))
+        } else {
+            FeatureChip("FEC 关")
+        }
+        Spacer(Modifier.width(8.dp))
+        FeatureChip(stringResource(R.string.feature_paths, profile.paths))
+        Spacer(Modifier.width(8.dp))
+        val third = if (connected && downRate != null) {
+            "↓ ${formatRate(downRate)}"
+        } else if (profile.obfs) {
+            "混淆开"
+        } else {
+            "混淆关"
+        }
+        FeatureChip(third)
+    }
+}
+
+private fun formatRate(bytesPerSecond: Long): String = when {
+    bytesPerSecond >= 1024L * 1024L ->
+        String.format(java.util.Locale.US, "%.1f MB/s", bytesPerSecond / 1024.0 / 1024.0)
+    bytesPerSecond >= 1024L ->
+        String.format(java.util.Locale.US, "%.0f KB/s", bytesPerSecond / 1024.0)
+    else -> "$bytesPerSecond B/s"
 }
 
 @Composable
@@ -758,13 +877,27 @@ private fun FeatureChip(text: String) {
         Text(
             text = text,
             color = InkSecondary,
-            fontSize = 10.sp,
-            lineHeight = 12.sp,
+            fontSize = 11.sp,
+            lineHeight = 13.sp,
             fontWeight = FontWeight.Medium,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
             maxLines = 1,
         )
     }
+}
+
+private fun averageLatencyMs(logs: List<String>): Int? {
+    val line = logs.lastOrNull { it.contains("paths (") } ?: return null
+    val values = Regex("(\\d+)\\s*ms").findAll(line)
+        .mapNotNull { it.groupValues.getOrNull(1)?.toIntOrNull() }
+        .toList()
+    if (values.isEmpty()) return null
+    return values.average().roundToInt()
+}
+
+private fun formatDuration(ms: Long): String {
+    val total = (ms / 1000).coerceAtLeast(0)
+    return "%02d:%02d:%02d".format(total / 3600, (total % 3600) / 60, total % 60)
 }
 
 @Composable
@@ -877,6 +1010,7 @@ private fun EmptyHero(onImport: () -> Unit) {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ProfileRow(
     profile: TunnelProfile,
@@ -885,116 +1019,81 @@ private fun ProfileRow(
     onRename: () -> Unit,
     onDelete: () -> Unit,
 ) {
-    val shape = RoundedCornerShape(22.dp)
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .shadow(
-                elevation = if (selected) 4.dp else 1.dp,
-                shape = shape,
-                ambientColor = Color(0x122A3A63),
-                spotColor = Color(0x162A3A63),
-            )
-            .clip(shape)
-            .background(CardSurface)
-            .border(
-                1.dp,
-                if (selected) Accent.copy(alpha = 0.55f) else CardBorder,
-                shape,
-            )
-            .clickable(role = Role.RadioButton, onClick = onSelect),
-    ) {
+    var menuExpanded by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(18.dp)
+    Box(modifier = Modifier.fillMaxWidth()) {
         Row(
-            modifier = Modifier.padding(start = 13.dp, end = 3.dp, top = 11.dp, bottom = 11.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(shape)
+                .background(
+                    if (selected) Color(0x1A2E7CF6) else CardSurface
+                )
+                .border(
+                    1.dp,
+                    if (selected) Accent.copy(alpha = 0.85f) else CardBorder,
+                    shape,
+                )
+                .combinedClickable(
+                    role = Role.RadioButton,
+                    onClick = onSelect,
+                    onLongClick = { menuExpanded = true },
+                )
+                .padding(horizontal = 18.dp, vertical = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(
-                modifier = Modifier
-                    .size(38.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(
-                        if (selected) {
-                            Brush.linearGradient(listOf(Accent, AccentAlt))
-                        } else {
-                            Brush.linearGradient(listOf(SoftAccent, SoftAccent))
-                        }
-                    ),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = profile.name.take(1).uppercase(),
-                    color = if (selected) Color.White else Color(0xFF3958A8),
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Bold,
-                )
-            }
-            Spacer(Modifier.width(11.dp))
-            Column(Modifier.weight(1f)) {
+            Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = profile.name,
                     color = Ink,
-                    fontSize = 14.sp,
-                    lineHeight = 18.sp,
+                    fontSize = 17.sp,
+                    lineHeight = 22.sp,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
+                Spacer(Modifier.height(3.dp))
                 Text(
-                    text = profile.servers.firstOrNull().orEmpty(),
+                    text = if (selected) "当前线路" else "备用线路",
                     color = InkMuted,
-                    fontSize = 10.5.sp,
-                    lineHeight = 14.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = profile.connectSummary,
-                    color = InkMuted,
-                    fontSize = 10.sp,
-                    lineHeight = 13.sp,
-                    maxLines = 1,
+                    fontSize = 12.sp,
                 )
             }
+            Spacer(Modifier.width(10.dp))
             if (selected) {
                 Icon(
                     painter = painterResource(R.drawable.ic_check),
                     contentDescription = null,
-                    tint = Accent,
-                    modifier = Modifier.size(17.dp),
+                    tint = Color(0xFF8FB8FF),
+                    modifier = Modifier.size(20.dp),
+                )
+            } else {
+                Icon(
+                    painter = painterResource(R.drawable.ic_chevron_right),
+                    contentDescription = null,
+                    tint = InkMuted,
+                    modifier = Modifier.size(20.dp),
                 )
             }
-            IconButton(onClick = onRename, modifier = Modifier.size(36.dp)) {
-                Box(
-                    modifier = Modifier
-                        .size(29.dp)
-                        .clip(CircleShape)
-                        .background(SoftSurface),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_edit),
-                        contentDescription = stringResource(R.string.edit_profile, profile.name),
-                        tint = Accent,
-                        modifier = Modifier.size(15.dp),
-                    )
-                }
-            }
-            IconButton(onClick = onDelete, modifier = Modifier.size(36.dp)) {
-                Box(
-                    modifier = Modifier
-                        .size(29.dp)
-                        .clip(CircleShape)
-                        .background(SoftSurface),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_delete),
-                        contentDescription = stringResource(R.string.delete_profile, profile.name),
-                        tint = Danger,
-                        modifier = Modifier.size(15.dp),
-                    )
-                }
-            }
+        }
+        DropdownMenu(
+            expanded = menuExpanded,
+            onDismissRequest = { menuExpanded = false },
+        ) {
+            DropdownMenuItem(
+                text = { Text("重命名", color = Ink) },
+                onClick = {
+                    menuExpanded = false
+                    onRename()
+                },
+            )
+            DropdownMenuItem(
+                text = { Text("删除", color = Danger) },
+                onClick = {
+                    menuExpanded = false
+                    onDelete()
+                },
+            )
         }
     }
 }
@@ -1066,10 +1165,10 @@ private fun ConnectionDetailsCard(profile: TunnelProfile) {
     } else {
         stringResource(R.string.details_udp)
     }
-    val obfs = if (profile.obfs) {
-        stringResource(R.string.details_obfs_on, profile.obfsPrefix)
-    } else {
-        stringResource(R.string.details_obfs_off)
+    val obfs = when {
+        !profile.obfs -> "混淆关"
+        profile.obfsPrefix.isBlank() || profile.obfsPrefix.equals("none", ignoreCase = true) -> "混淆开"
+        else -> "混淆开 · ${profile.obfsPrefix}"
     }
     val mtu = stringResource(R.string.details_mtu_value, profile.tunMtu, profile.wireMtu)
     val dns = if (profile.dns.isEmpty()) "—" else profile.dns.joinToString(" · ")
@@ -1202,7 +1301,7 @@ private fun RenameDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = Color.White,
+        containerColor = DarkDialog,
         shape = RoundedCornerShape(28.dp),
         title = {
             Text(
@@ -1265,55 +1364,55 @@ private fun SplitTunnelPill(
         SplitTunnelMode.EXCLUDE_SELECTED ->
             stringResource(R.string.split_exclude_summary, config.packages.size)
     }
-    val shape = RoundedCornerShape(20.dp)
+    val shape = RoundedCornerShape(18.dp)
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .shadow(
-                elevation = 2.dp,
-                shape = shape,
-                ambientColor = Color(0x122A3A63),
-                spotColor = Color(0x142A3A63),
-            )
             .clip(shape)
             .background(CardSurface)
             .border(1.dp, CardBorder, shape)
             .clickable(role = Role.Button, onClick = onClick),
     ) {
         Row(
-            modifier = Modifier.padding(start = 12.dp, end = 14.dp, top = 9.dp, bottom = 9.dp),
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 15.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(
                 modifier = Modifier
-                    .size(27.dp)
-                    .clip(RoundedCornerShape(9.dp))
-                    .background(SoftAccent),
+                    .size(38.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(SoftSurface),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     painter = painterResource(R.drawable.ic_apps),
                     contentDescription = null,
-                    tint = Accent,
-                    modifier = Modifier.size(15.dp),
+                    tint = InkSecondary,
+                    modifier = Modifier.size(18.dp),
                 )
             }
-            Spacer(Modifier.width(9.dp))
-            Text(
-                text = stringResource(R.string.split_tunnel_pill, summary),
-                color = InkSecondary,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-            Spacer(Modifier.width(6.dp))
+            Spacer(Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = stringResource(R.string.split_tunnel_title),
+                    color = Ink,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Spacer(Modifier.height(3.dp))
+                Text(
+                    text = summary,
+                    color = InkMuted,
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
             Icon(
                 painter = painterResource(R.drawable.ic_chevron_right),
                 contentDescription = null,
                 tint = InkMuted,
-                modifier = Modifier.size(17.dp),
+                modifier = Modifier.size(18.dp),
             )
         }
     }
@@ -1404,7 +1503,7 @@ private fun SplitTunnelDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = Color.White,
+        containerColor = DarkDialog,
         shape = RoundedCornerShape(28.dp),
         title = {
             Text(
@@ -1535,7 +1634,7 @@ private fun SplitTunnelDialog(
                                             ) {
                                                 Text(
                                                     text = app.label.take(1).uppercase(),
-                                                    color = Color(0xFF3958A8),
+                                                    color = InkSecondary,
                                                     fontSize = 14.sp,
                                                     fontWeight = FontWeight.Bold,
                                                 )
@@ -1636,7 +1735,7 @@ private fun ImportDialog(
                 indication = null,
                 onClick = {},
             ),
-        color = Color(0xFFF7F9FE),
+        color = Color(0xFF0B1230),
     ) {
         Column(
             modifier = Modifier
@@ -1735,15 +1834,15 @@ private fun crashSummary(raw: String): String =
 private fun CrashBanner(summary: String, onClear: () -> Unit) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        color = Color(0xFFFFF4F4),
-        border = BorderStroke(1.dp, Color(0xFFFFD6D6)),
+        color = Color(0x26F87171),
+        border = BorderStroke(1.dp, Color(0x55F87171)),
         shape = RoundedCornerShape(16.dp),
     ) {
         Column(modifier = Modifier.padding(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     text = "上次崩溃",
-                    color = Color(0xFF9B1C1C),
+                    color = Danger,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Bold,
                 )
@@ -1766,7 +1865,7 @@ private fun CrashBanner(summary: String, onClear: () -> Unit) {
 }
 
 @Composable
-private fun SettingsPanel(onDismiss: () -> Unit) {
+private fun VersionPanel(onDismiss: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var checking by remember { mutableStateOf(false) }
@@ -1871,7 +1970,7 @@ private fun SettingsPanel(onDismiss: () -> Unit) {
                 indication = null,
                 onClick = {},
             ),
-        color = Color(0xFFF7F9FE),
+        color = Color(0xFF0B1230),
     ) {
         Column(
             modifier = Modifier
@@ -1882,14 +1981,14 @@ private fun SettingsPanel(onDismiss: () -> Unit) {
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    text = "设置",
+                    text = "版本信息",
                     color = Ink,
                     fontSize = 22.sp,
                     fontWeight = FontWeight.Bold,
                 )
                 Spacer(Modifier.weight(1f))
                 TextButton(onClick = onDismiss) {
-                    Text("关闭")
+                    Text("返回", color = Color(0xFF8FB8FF))
                 }
             }
             Spacer(Modifier.height(12.dp))
@@ -1932,7 +2031,7 @@ private fun SettingsPanel(onDismiss: () -> Unit) {
                             } else {
                                 "官方核心已是最新"
                             },
-                            color = if (officialNewer) Accent else Color(0xFF15803D),
+                            color = if (officialNewer) Accent else Positive,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
                         )
@@ -1983,9 +2082,9 @@ private fun SettingsPanel(onDismiss: () -> Unit) {
                 Spacer(Modifier.height(14.dp))
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
-                    color = Color(0xFFF0F7FF),
+                    color = Color(0x1F2E7CF6),
                     shape = RoundedCornerShape(22.dp),
-                    border = BorderStroke(1.dp, Color(0xFFCFE2FF)),
+                    border = BorderStroke(1.dp, Color(0x552E7CF6)),
                 ) {
                     Column(modifier = Modifier.padding(16.dp)) {
                         Text(
@@ -2064,6 +2163,357 @@ private fun SettingsPanel(onDismiss: () -> Unit) {
                     fontSize = 12.sp,
                 )
             }
+        }
+    }
+}
+
+private enum class SettingsPage {
+    HOME, VERSION, LOGS, PARAMS, APPEARANCE, ABOUT
+}
+
+@Composable
+private fun SettingsPanel(profile: TunnelProfile?, onDismiss: () -> Unit) {
+    var page by remember { mutableStateOf(SettingsPage.HOME) }
+    when (page) {
+        SettingsPage.HOME -> SettingsHome(
+            onDismiss = onDismiss,
+            onOpen = { page = it },
+        )
+        SettingsPage.VERSION -> VersionPanel(onDismiss = { page = SettingsPage.HOME })
+        SettingsPage.LOGS -> LogsPanel(onDismiss = { page = SettingsPage.HOME })
+        SettingsPage.PARAMS -> ParamsPanel(profile, onDismiss = { page = SettingsPage.HOME })
+        SettingsPage.APPEARANCE -> AppearancePanel(onDismiss = { page = SettingsPage.HOME })
+        SettingsPage.ABOUT -> AboutPanel(onDismiss = { page = SettingsPage.HOME })
+    }
+}
+
+@Composable
+private fun SettingsHome(
+    onDismiss: () -> Unit,
+    onOpen: (SettingsPage) -> Unit,
+) {
+    BackHandler(onBack = onDismiss)
+    Surface(
+        modifier = Modifier
+            .fillMaxSize()
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = {},
+            ),
+        color = Color(0xFF0B1230),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .windowInsetsPadding(WindowInsets.safeDrawing)
+                .verticalScroll(rememberScrollState())
+                .padding(20.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = "设置",
+                    color = Ink,
+                    fontSize = 24.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+                Spacer(Modifier.weight(1f))
+                TextButton(onClick = onDismiss) {
+                    Text("关闭", color = Color(0xFF8FB8FF))
+                }
+            }
+            Spacer(Modifier.height(14.dp))
+            SettingsEntry(
+                title = "版本信息",
+                subtitle = "App ${BuildConfig.VERSION_NAME} · 核心 ${BuildConfig.CORE_VERSION}",
+                onClick = { onOpen(SettingsPage.VERSION) },
+            )
+            Spacer(Modifier.height(12.dp))
+            SettingsEntry(
+                title = "连接日志",
+                subtitle = "查看 / 复制 / 清空",
+                onClick = { onOpen(SettingsPage.LOGS) },
+            )
+            Spacer(Modifier.height(12.dp))
+            SettingsEntry(
+                title = "连接参数",
+                subtitle = "传输 · MTU · DNS",
+                onClick = { onOpen(SettingsPage.PARAMS) },
+            )
+            Spacer(Modifier.height(12.dp))
+            SettingsEntry(
+                title = "外观",
+                subtitle = "深海翼（深色）",
+                onClick = { onOpen(SettingsPage.APPEARANCE) },
+            )
+            Spacer(Modifier.height(12.dp))
+            SettingsEntry(
+                title = "关于",
+                subtitle = "配置仅保存在本机",
+                onClick = { onOpen(SettingsPage.ABOUT) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun SettingsEntry(
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit,
+) {
+    val shape = RoundedCornerShape(18.dp)
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(CardSurface)
+            .border(1.dp, CardBorder, shape)
+            .clickable(role = Role.Button, onClick = onClick),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 18.dp, vertical = 17.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    color = Ink,
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = subtitle,
+                    color = InkMuted,
+                    fontSize = 12.sp,
+                )
+            }
+            Spacer(Modifier.width(10.dp))
+            Icon(
+                painter = painterResource(R.drawable.ic_chevron_right),
+                contentDescription = null,
+                tint = InkMuted,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun LogsPanel(onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val lines by VpnStatus.logs.collectAsStateWithLifecycle()
+    BackHandler(onBack = onDismiss)
+    Surface(
+        modifier = Modifier
+            .fillMaxSize()
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = {},
+            ),
+        color = Color(0xFF0B1230),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .windowInsetsPadding(WindowInsets.safeDrawing)
+                .padding(20.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = "连接日志",
+                    color = Ink,
+                    fontSize = 24.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+                Spacer(Modifier.weight(1f))
+                TextButton(onClick = {
+                    val manager = context.getSystemService(ClipboardManager::class.java)
+                    manager?.setPrimaryClip(
+                        ClipData.newPlainText("Tsubasa logs", lines.joinToString("\n"))
+                    )
+                }) {
+                    Text("复制", color = Color(0xFF8FB8FF))
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            val logShape = RoundedCornerShape(18.dp)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .clip(logShape)
+                    .background(Color(0xFF060B19))
+                    .border(1.dp, CardBorder, logShape)
+                    .verticalScroll(rememberScrollState())
+                    .padding(16.dp),
+            ) {
+                if (lines.isEmpty()) {
+                    Text(
+                        text = "暂无日志",
+                        color = InkMuted,
+                        fontSize = 12.sp,
+                    )
+                } else {
+                    lines.forEach { line ->
+                        Text(
+                            text = line,
+                            color = Color(0xFFB9F6D8),
+                            fontSize = 11.sp,
+                            lineHeight = 19.sp,
+                            fontFamily = FontFamily.Monospace,
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(14.dp))
+            SettingsEntry(
+                title = "清空日志",
+                subtitle = "移除当前全部连接日志",
+                onClick = {
+                    VpnStatus.clearLogs()
+                },
+            )
+        }
+    }
+}
+
+@Composable
+private fun ParamsPanel(profile: TunnelProfile?, onDismiss: () -> Unit) {
+    BackHandler(onBack = onDismiss)
+    Surface(
+        modifier = Modifier
+            .fillMaxSize()
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = {},
+            ),
+        color = Color(0xFF0B1230),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .windowInsetsPadding(WindowInsets.safeDrawing)
+                .verticalScroll(rememberScrollState())
+                .padding(20.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = "连接参数",
+                    color = Ink,
+                    fontSize = 24.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+                Spacer(Modifier.weight(1f))
+                TextButton(onClick = onDismiss) {
+                    Text("返回", color = Color(0xFF8FB8FF))
+                }
+            }
+            Spacer(Modifier.height(14.dp))
+            if (profile == null) {
+                Text(text = "还没有线路", color = InkMuted, fontSize = 13.sp)
+            } else {
+                ConnectionDetailsCard(profile)
+            }
+        }
+    }
+}
+
+@Composable
+private fun AppearancePanel(onDismiss: () -> Unit) {
+    BackHandler(onBack = onDismiss)
+    Surface(
+        modifier = Modifier
+            .fillMaxSize()
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = {},
+            ),
+        color = Color(0xFF0B1230),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .windowInsetsPadding(WindowInsets.safeDrawing)
+                .padding(20.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = "外观",
+                    color = Ink,
+                    fontSize = 24.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+                Spacer(Modifier.weight(1f))
+                TextButton(onClick = onDismiss) {
+                    Text("返回", color = Color(0xFF8FB8FF))
+                }
+            }
+            Spacer(Modifier.height(14.dp))
+            SettingsEntry(
+                title = "深海翼（深色）",
+                subtitle = "与品牌 Logo 同源的深海军蓝主题",
+                onClick = {},
+            )
+            Spacer(Modifier.height(10.dp))
+            Text(
+                text = "同一主题将覆盖主页、设置、日志和所有弹窗；跟随系统/浅色选项预留。",
+                color = InkMuted,
+                fontSize = 12.sp,
+                lineHeight = 18.sp,
+            )
+        }
+    }
+}
+
+@Composable
+private fun AboutPanel(onDismiss: () -> Unit) {
+    BackHandler(onBack = onDismiss)
+    Surface(
+        modifier = Modifier
+            .fillMaxSize()
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = {},
+            ),
+        color = Color(0xFF0B1230),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .windowInsetsPadding(WindowInsets.safeDrawing)
+                .padding(20.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = "关于",
+                    color = Ink,
+                    fontSize = 24.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+                Spacer(Modifier.weight(1f))
+                TextButton(onClick = onDismiss) {
+                    Text("返回", color = Color(0xFF8FB8FF))
+                }
+            }
+            Spacer(Modifier.height(14.dp))
+            SettingsEntry(
+                title = "Tsubasa",
+                subtitle = "配置仅保存在本机",
+                onClick = {},
+            )
+            Spacer(Modifier.height(10.dp))
+            Text(
+                text = "App ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}) · 核心 ${BuildConfig.CORE_VERSION}",
+                color = InkMuted,
+                fontSize = 12.sp,
+                lineHeight = 18.sp,
+            )
         }
     }
 }

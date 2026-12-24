@@ -17,8 +17,8 @@ android {
         applicationId = "com.tsubasa.android"
         minSdk = 26
         targetSdk = 37
-        versionCode = 31038
-        versionName = "1.0.9"
+        versionCode = 31039
+        versionName = "1.0.10"
         buildConfigField("String", "CORE_VERSION", "\"$coreVersion\"")
 
         ndk {

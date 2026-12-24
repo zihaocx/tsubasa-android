@@ -66,6 +66,7 @@ type Config struct {
 type session struct {
 	cancel    context.CancelFunc
 	dev       *tun.Device
+	client    *relay.Client
 	closeOnce sync.Once
 }
 
@@ -202,6 +203,11 @@ func Start(configJSON string, tunFD int, protector Protector, events Events) err
 
 	client := relay.NewTunClient(dev, servers, relayCfg, time.Duration(cfg.KeepaliveSeconds)*time.Second)
 	streamRouter.SetClient(client)
+	sessionMu.Lock()
+	if current == s {
+		s.client = client
+	}
+	sessionMu.Unlock()
 	started := make(chan error, 1)
 	go func() {
 		started <- client.Start(ctx)
@@ -251,6 +257,40 @@ func Stop() {
 // Version returns the tsubasa engine and wire-protocol version.
 func Version() string {
 	return version.Version + " wire " + fmt.Sprint(crypto.Version)
+}
+
+// Stats returns a small JSON snapshot for the UI: current latency and the
+// cumulative application bytes carried down/up. The UI computes a rate from
+// successive BytesDown values.
+func Stats() string {
+	sessionMu.Lock()
+	s := current
+	var client *relay.Client
+	if s != nil {
+		client = s.client
+	}
+	sessionMu.Unlock()
+	if client == nil {
+		return "{}"
+	}
+	st := client.Stats()
+	latency := st.LastRTT
+	if latency <= 0 {
+		latency = st.MinRTT
+	}
+	out, err := json.Marshal(struct {
+		LatencyMs int64  `json:"latencyMs"`
+		BytesDown uint64 `json:"bytesDown"`
+		BytesUp   uint64 `json:"bytesUp"`
+	}{
+		LatencyMs: latency.Milliseconds(),
+		BytesDown: st.BytesDown,
+		BytesUp:   st.BytesUp,
+	})
+	if err != nil {
+		return "{}"
+	}
+	return string(out)
 }
 
 func parseServers(values []string) ([]*net.UDPAddr, error) {
