@@ -1957,9 +1957,12 @@ private fun VersionPanel(onDismiss: () -> Unit) {
     val officialNewer = official?.let {
         UpdateChecker.isNewerVersion(it.version, BuildConfig.CORE_VERSION)
     } ?: false
+    // An update is only offered when the manifest's Android versionCode is
+    // strictly newer. The core version on its own must never resurrect an
+    // update prompt for the version already installed.
     val appNewer = update?.let {
-        UpdateChecker.isNewerVersion(it.coreVersion, BuildConfig.CORE_VERSION) ||
-            it.versionCode > BuildConfig.VERSION_CODE
+        it.versionCode > BuildConfig.VERSION_CODE &&
+            it.versionName != BuildConfig.VERSION_NAME
     } ?: false
 
     Surface(

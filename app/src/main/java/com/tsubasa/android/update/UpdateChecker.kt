@@ -54,13 +54,15 @@ object UpdateChecker {
         runCatching {
             val text = getText(APP_MANIFEST, accept = "application/json")
             val obj = JSONObject(text)
+            val versionCode = obj.optInt("versionCode")
+            if (versionCode <= 0) error("更新包 versionCode 无效")
             val apkUrl = obj.optString("apkUrl").trim()
             if (!apkUrl.startsWith(APK_PREFIX)) error("更新包地址不在允许的 Release 路径")
             val sha = obj.optString("sha256").trim().lowercase(Locale.US)
             if (!Regex("[0-9a-f]{64}").matches(sha)) error("更新包 SHA-256 格式无效")
             AppUpdateInfo(
                 versionName = obj.optString("versionName").trim(),
-                versionCode = obj.optInt("versionCode"),
+                versionCode = versionCode,
                 coreVersion = obj.optString("coreVersion").trim(),
                 apkUrl = apkUrl,
                 sha256 = sha,

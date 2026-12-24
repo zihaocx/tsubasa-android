@@ -18,7 +18,7 @@
 - 仓库内直接下载：[Tsubasa-1.0.10-arm64-debug.apk](Tsubasa-1.0.10-arm64-debug.apk)
 - GitHub Release：[v1.0.10](https://github.com/zihaocx/tsubasa-android/releases/tag/v1.0.10)
 - 平台：Android 8.0+，arm64-v8a
-- 签名：Debug；SHA-256：`0b1dda31240dea2c952f19ce8f982d6a1312d33ac55e170e636a90fb59d8c5ba`
+- 签名：Debug；SHA-256：`e703e08d0e772d3740ca2b81759289e4614ae1326d7cf36e0128bc4d2c395965`
 
 
 ## 目录

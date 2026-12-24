@@ -3,6 +3,6 @@
   "versionCode": 31039,
   "coreVersion": "31034",
   "apkUrl": "https://github.com/zihaocx/tsubasa-android/releases/download/v1.0.10/Tsubasa-1.0.10-arm64-debug.apk",
-  "sha256": "0b1dda31240dea2c952f19ce8f982d6a1312d33ac55e170e636a90fb59d8c5ba",
+  "sha256": "e703e08d0e772d3740ca2b81759289e4614ae1326d7cf36e0128bc4d2c395965",
   "notes": "全新深海翼深色主题：连接环、参数胶囊、精简线路卡片、设置/日志/连接参数二级页；显示真实延迟与实时下行速率。"
 }
