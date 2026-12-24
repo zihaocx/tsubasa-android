@@ -703,7 +703,7 @@ private fun HeroCard(
     ) {
         Box(
             modifier = Modifier
-                .size(148.dp)
+                .size(168.dp)
                 .clip(CircleShape)
                 .clickable(role = Role.Button, onClick = onPower),
             contentAlignment = Alignment.Center,
@@ -749,7 +749,7 @@ private fun HeroCard(
                         Text(
                             text = latency?.let { "$it ms" } ?: "已连接",
                             color = Ink,
-                            fontSize = 30.sp,
+                            fontSize = 32.sp,
                             lineHeight = 34.sp,
                             fontWeight = FontWeight.Bold,
                         )
@@ -769,7 +769,7 @@ private fun HeroCard(
                         Text(
                             text = "连接中…",
                             color = Ink,
-                            fontSize = 25.sp,
+                            fontSize = 27.sp,
                             fontWeight = FontWeight.Bold,
                         )
                         Spacer(Modifier.height(5.dp))
@@ -802,7 +802,7 @@ private fun HeroCard(
                         Text(
                             text = "未连接",
                             color = Ink,
-                            fontSize = 29.sp,
+                            fontSize = 31.sp,
                             fontWeight = FontWeight.Bold,
                         )
                         Spacer(Modifier.height(5.dp))

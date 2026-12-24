@@ -1,8 +1,8 @@
 {
-  "versionName": "1.0.10",
-  "versionCode": 31039,
+  "versionName": "1.0.11",
+  "versionCode": 31040,
   "coreVersion": "31034",
-  "apkUrl": "https://github.com/zihaocx/tsubasa-android/releases/download/v1.0.10/Tsubasa-1.0.10-arm64-debug.apk",
-  "sha256": "e703e08d0e772d3740ca2b81759289e4614ae1326d7cf36e0128bc4d2c395965",
-  "notes": "全新深海翼深色主题：连接环、参数胶囊、精简线路卡片、设置/日志/连接参数二级页；显示真实延迟与实时下行速率。"
+  "apkUrl": "https://github.com/zihaocx/tsubasa-android/releases/download/v1.0.11/Tsubasa-1.0.11-arm64-debug.apk",
+  "sha256": "e9c9a8b00a2960851f6f5b7d0407ae1fef0c6246ac7b05a70c91439955ca0c0b",
+  "notes": "深海翼主题调整：连接圆环放大到 168dp，环内文字同步放大。"
 }
