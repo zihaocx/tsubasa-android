@@ -14,11 +14,11 @@
 
 ## 下载 APK
 
-- **当前版本：1.0.13（versionCode 31042）**
-- 仓库内直接下载：[Tsubasa-1.0.13-arm64-release.apk](Tsubasa-1.0.13-arm64-release.apk)
-- GitHub Release：[v1.0.13](https://github.com/zihaocx/tsubasa-android/releases/tag/v1.0.13)
+- **当前版本：1.0.14（versionCode 31043）**
+- 仓库内直接下载：[Tsubasa-1.0.14-arm64-release.apk](Tsubasa-1.0.14-arm64-release.apk)
+- GitHub Release：[v1.0.14](https://github.com/zihaocx/tsubasa-android/releases/tag/v1.0.14)
 - 平台：Android 8.0+，arm64-v8a
-- 签名：Release 构建，沿用既有安装证书（SHA-256 `d1473787e7377671928da503f7fa7464dda74e3fb0c3147098f41afd78873004`）；APK SHA-256：`9bce147d3e64c6a342a466bbe19d179879032c4044e7ffb03ac04142704c8a39`
+- 签名：Release 构建，沿用既有安装证书（SHA-256 `d1473787e7377671928da503f7fa7464dda74e3fb0c3147098f41afd78873004`）；APK SHA-256：`d524f077059af473a5209715307abd0ac05cf94a8324705fbca3facfbb5ae23d`
 
 
 ## 目录
@@ -141,6 +141,15 @@ VPS 安装脚本固定下载 tsubasa `310.34`，生成的 `tsubasa://` 链接会
 
 设置 → 外观支持“深海翼（深色）”“浅色”“跟随系统”，选择后立即生效并持久化；状态栏/导航栏图标会随主题切换。
 
+## P2：QUIC 伪装、链路质量与省电
+
+- **QUIC look**：VPS 脚本支持 `--look quic --look-site HOST:PORT`，交互安装也会询问；服务端以 `-look quic -look-site` 启动，节点链接携带 `look` 和 `lookName`。App 线路编辑里可开启 QUIC 伪装并填写 look 域名。QUIC 伪装与混淆互斥。
+- **非 root 限制**：Android 客户端只支持 UDP transport 上的 QUIC look。fake-TCP/TLS look 需要 raw socket/streams，当前非 root Android 客户端不启用。
+- **链路质量**：服务统一每 2 秒采样一次引擎统计，主页、通知和设置 → 连接参数共享结果。连接参数页显示当前/最小 RTT、丢包率、活跃路径、实时下行、带宽估算、累计流量、安全握手和逐路径明细。
+- **端口跳跃**：链接新增 `serverPorts`，连接参数显示服务端连续端口范围。
+- **自适应重连**：网络切换后去抖重连，引擎异常重试采用 1.5 秒 / 3 秒退避。
+- **省电**：设置 → 快捷操作新增省电模式，锁屏后将统计频率降到 10 秒；提供系统电池优化入口。Doze/省电模式/长时间锁屏仍需真机专项验证。
+
 ## 构建
 
 每次发布前先递增版本号（同时更新 `versionCode` 和语义化 `versionName`），并确保 GitHub Release tag 与 `versionName` 一致。自动构建脚本会递增版本、构建签名 release APK、校验签名并生成 `dist/update.json`：
@@ -193,7 +202,7 @@ gomobile bind -target=android/arm64 -androidapi=26 \
 - 所有 tsubasa 出站 socket 都会在 connect 前通过 JNI 回调到 `VpnService.protect(fd)`，避免 VPN 回环。
 - 服务器域名在 VPN 启动前解析成 IP，引擎只接收 IP:port；后续不需要客户端侧 DNS（域名流量的 DNS 走隧道到 VPS）。
 - TUN 同时创建 IPv4/IPv6 route；`BlockIPv6` 在客户端本地拒绝 IPv6，引导应用回退 IPv4，避免 IPv6 绕过隧道。
-- 第一版只支持 UDP transport。fake-TCP、QUIC look、二维码扫描、多客户端订阅会在后续版本完善。
+- 客户端仍只支持 UDP transport；QUIC look 已支持，fake-TCP/TLS look 需要 raw socket/streams，非 root Android 暂不启用；二维码扫描、多客户端订阅会在后续版本完善。
 - 服务端启用 `-streams` 后，Android 客户端的 TCP 连接会经 gVisor 用户态栈转为 tsubasa streams，绕过 packet 模式下 TCP-over-TCP 的拥塞与重传问题；服务端未启用 `-streams` 时自动回退到 packet 模式。DNS/QUIC/UDP 与 ICMP 始终走 packet 模式。
 - 当前 release 构建沿用既有安装证书以支持覆盖升级；更换签名证书后需要卸载重装。
 

@@ -10,7 +10,6 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.net.VpnService
 import android.os.Build
-import android.os.SystemClock
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateColorAsState
@@ -125,14 +124,13 @@ import com.tsubasa.android.data.SplitTunnelMode
 import com.tsubasa.android.data.SplitTunnelStore
 import com.tsubasa.android.data.ThemeMode
 import com.tsubasa.android.data.TunnelProfile
-import com.tsubasa.android.engine.Engine
 import com.tsubasa.android.update.AppUpdateInfo
 import com.tsubasa.android.update.OfficialCoreRelease
 import com.tsubasa.android.update.UpdateChecker
+import com.tsubasa.android.vpn.EngineStats
 import com.tsubasa.android.vpn.TsubasaVpnService
 import com.tsubasa.android.vpn.VpnState
 import com.tsubasa.android.vpn.VpnStatus
-import org.json.JSONObject
 import java.io.File
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
@@ -367,6 +365,7 @@ fun AppScreen() {
     val selectedId by ProfileStore.selectedId.collectAsStateWithLifecycle()
     val vpnState by VpnStatus.state.collectAsStateWithLifecycle()
     val logs by VpnStatus.logs.collectAsStateWithLifecycle()
+    val stats by VpnStatus.stats.collectAsStateWithLifecycle()
     val splitConfig by SplitTunnelStore.config.collectAsStateWithLifecycle()
     val selected = profiles.firstOrNull { it.id == selectedId } ?: profiles.firstOrNull()
 
@@ -381,8 +380,6 @@ fun AppScreen() {
     var pendingConnectId by remember { mutableStateOf<String?>(null) }
     var crashText by remember { mutableStateOf(CrashLog.last?.let(::crashSummary)) }
     val statsConnected = vpnState is VpnState.Connected
-    var liveLatency by remember { mutableStateOf<Int?>(null) }
-    var liveDownRate by remember { mutableStateOf<Long?>(null) }
 
     val notificationLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -431,42 +428,6 @@ fun AppScreen() {
         }
     }
 
-    LaunchedEffect(statsConnected) {
-        if (!statsConnected) {
-            liveLatency = null
-            liveDownRate = null
-            return@LaunchedEffect
-        }
-        var lastBytes: Long? = null
-        var lastAt = 0L
-        while (true) {
-            val raw = withContext(Dispatchers.IO) {
-                runCatching { Engine.stats() }.getOrNull()
-            }
-            if (!raw.isNullOrBlank()) {
-                runCatching {
-                    val obj = JSONObject(raw)
-                    val latency = obj.optInt("latencyMs", 0)
-                    if (latency > 0) liveLatency = latency
-                    val down = obj.optLong("bytesDown", -1L)
-                    if (down >= 0) {
-                        val now = SystemClock.elapsedRealtime()
-                        val previous = lastBytes
-                        if (previous != null && now > lastAt) {
-                            val seconds = (now - lastAt) / 1000.0
-                            if (seconds > 0) {
-                                liveDownRate = ((down - previous).coerceAtLeast(0) / seconds).toLong()
-                            }
-                        }
-                        lastBytes = down
-                        lastAt = now
-                    }
-                }
-            }
-            delay(1000)
-        }
-    }
-
     Box(modifier = Modifier.fillMaxSize()) {
         Box(
             modifier = Modifier
@@ -509,7 +470,7 @@ fun AppScreen() {
                             profile = selected,
                             state = vpnState,
                             logs = logs,
-                            liveLatencyMs = liveLatency,
+                            liveLatencyMs = stats?.latencyMs,
                             onPower = {
                                 when (vpnState) {
                                     is VpnState.Connected, is VpnState.Connecting ->
@@ -530,7 +491,7 @@ fun AppScreen() {
 
                 if (selected != null) {
                     item(key = "pills") {
-                        ParameterPills(selected, statsConnected, liveDownRate)
+                        ParameterPills(selected, statsConnected, stats?.downRateBps)
                     }
                     item(key = "profiles_header") {
                         Row(
@@ -1041,6 +1002,8 @@ private fun ParameterPills(profile: TunnelProfile, connected: Boolean, downRate:
         Spacer(Modifier.width(8.dp))
         val third = if (connected && downRate != null) {
             "↓ ${formatRate(downRate)}"
+        } else if (profile.look == "quic") {
+            "QUIC"
         } else if (profile.obfs) {
             "混淆开"
         } else {
@@ -1367,12 +1330,18 @@ private fun ConnectionDetailsCard(profile: TunnelProfile) {
         stringResource(R.string.details_udp)
     }
     val obfs = when {
+        profile.look == "quic" -> "QUIC 伪装 · ${profile.lookName}"
         !profile.obfs -> "混淆关"
         profile.obfsPrefix.isBlank() || profile.obfsPrefix.equals("none", ignoreCase = true) -> "混淆开"
         else -> "混淆开 · ${profile.obfsPrefix}"
     }
     val mtu = stringResource(R.string.details_mtu_value, profile.tunMtu, profile.wireMtu)
     val dns = if (profile.dns.isEmpty()) "—" else profile.dns.joinToString(" · ")
+    val hop = when {
+        profile.serverPorts > 0 -> "连续 ${profile.serverPorts} 个端口（自动发现）"
+        profile.hopSeconds > 0 -> "每 ${profile.hopSeconds} 秒"
+        else -> "关"
+    }
 
     UnifiedCard {
         Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
@@ -1419,9 +1388,92 @@ private fun ConnectionDetailsCard(profile: TunnelProfile) {
             DetailDivider()
             DetailRow(stringResource(R.string.details_dns), dns)
             DetailDivider()
+            DetailRow("端口跳跃", hop)
+            DetailDivider()
             DetailRow("IPv6", if (profile.blockIPv6) "已屏蔽" else "已启用（双栈）")
         }
     }
+}
+
+@Composable
+private fun ConnectionQualityCard(stats: EngineStats?) {
+    UnifiedCard {
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
+            Text(
+                text = "链路质量",
+                color = Ink,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Spacer(Modifier.height(8.dp))
+            if (stats == null) {
+                Text(
+                    text = "连接后显示实时路径延迟、丢包率、带宽和流量。",
+                    color = InkMuted,
+                    fontSize = 12.sp,
+                    lineHeight = 18.sp,
+                )
+            } else {
+                DetailRow("当前延迟", stats.latencyMs?.let { "${it} ms" } ?: "—")
+                DetailDivider()
+                DetailRow("最小 RTT", stats.minRttMs?.let { "${it} ms" } ?: "—")
+                DetailDivider()
+                DetailRow(
+                    "丢包率",
+                    stats.lossPercent?.let { String.format(java.util.Locale.US, "%.2f%%", it) } ?: "—",
+                )
+                DetailDivider()
+                DetailRow(
+                    "活跃路径",
+                    if (stats.activePaths != null && stats.totalPaths != null) {
+                        "${stats.activePaths}/${stats.totalPaths}"
+                    } else {
+                        "—"
+                    },
+                )
+                DetailDivider()
+                DetailRow("实时下行", stats.downRateBps?.let { formatRate(it) } ?: "—")
+                DetailDivider()
+                DetailRow("估算带宽", stats.btlBwBps?.let { formatRate(it) } ?: "—")
+                DetailDivider()
+                DetailRow(
+                    "累计流量",
+                    if (stats.bytesUp != null || stats.bytesDown != null) {
+                        "↑ ${formatBytes(stats.bytesUp ?: 0L)} / ↓ ${formatBytes(stats.bytesDown ?: 0L)}"
+                    } else {
+                        "—"
+                    },
+                )
+                DetailDivider()
+                DetailRow("安全握手", if (stats.secured == true) "已加密" else if (stats.secured == false) "否" else "—")
+                if (stats.paths.isNotEmpty()) {
+                    Spacer(Modifier.height(6.dp))
+                    Text("路径明细", color = InkMuted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                    stats.paths.forEach { path ->
+                        Text(
+                            text = "路径 ${path.id + 1} · ${if (path.active) "活跃" else "备用"} · " +
+                                "${path.minRttMs?.let { "${it}ms" } ?: "—"} · " +
+                                (path.lossPercent?.let { String.format(java.util.Locale.US, "丢包 %.2f%%", it) } ?: "丢包 —"),
+                            color = InkSecondary,
+                            fontSize = 11.sp,
+                            lineHeight = 17.sp,
+                            modifier = Modifier.padding(top = 3.dp),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun formatBytes(bytes: Long): String = when {
+    bytes >= 1024L * 1024L * 1024L ->
+        String.format(java.util.Locale.US, "%.2f GB", bytes / 1024.0 / 1024.0 / 1024.0)
+    bytes >= 1024L * 1024L ->
+        String.format(java.util.Locale.US, "%.1f MB", bytes / 1024.0 / 1024.0)
+    bytes >= 1024L ->
+        String.format(java.util.Locale.US, "%.1f KB", bytes / 1024.0)
+    else -> "$bytes B"
 }
 
 @Composable
@@ -1570,6 +1622,8 @@ private fun ProfileEditDialog(
     var harq by remember(profile.id) { mutableStateOf(profile.harq) }
     var obfs by remember(profile.id) { mutableStateOf(profile.obfs) }
     var obfsPrefix by remember(profile.id) { mutableStateOf(profile.obfsPrefix) }
+    var look by remember(profile.id) { mutableStateOf(profile.look) }
+    var lookName by remember(profile.id) { mutableStateOf(profile.lookName) }
     var wireMtu by remember(profile.id) { mutableStateOf(profile.wireMtu.toString()) }
     var tunMtu by remember(profile.id) { mutableStateOf(profile.tunMtu.toString()) }
     var dnsText by remember(profile.id) { mutableStateOf(profile.dns.joinToString(", ")) }
@@ -1610,6 +1664,12 @@ private fun ProfileEditDialog(
                 ProfileSwitchRow("HARQ", harq) { harq = it; error = null }
                 ProfileSwitchRow("混淆", obfs) { obfs = it; error = null }
                 ProfileField("混淆前缀（none / tls）", obfsPrefix) { obfsPrefix = it; error = null }
+                ProfileSwitchRow("QUIC 伪装（look quic）", look == "quic") {
+                    look = if (it) "quic" else ""
+                    if (it) obfs = false
+                    error = null
+                }
+                ProfileField("look 域名（如 www.cloudflare.com）", lookName) { lookName = it; error = null }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     ProfileField("Wire MTU", wireMtu, Modifier.weight(1f)) { wireMtu = it; error = null }
                     ProfileField("TUN MTU", tunMtu, Modifier.weight(1f)) { tunMtu = it; error = null }
@@ -1643,6 +1703,8 @@ private fun ProfileEditDialog(
                             harq = harq,
                             obfs = obfs,
                             obfsPrefix = obfsPrefix.trim().ifBlank { "none" },
+                            look = look,
+                            lookName = if (look == "quic") lookName.trim() else "",
                             wireMtu = wireMtu.trim().toInt(),
                             tunMtu = tunMtu.trim().toInt(),
                             dns = dnsText.split(',', ' ', '\n')
@@ -2814,6 +2876,7 @@ private fun LogsPanel(onDismiss: () -> Unit) {
 
 @Composable
 private fun ParamsPanel(profile: TunnelProfile?, onDismiss: () -> Unit) {
+    val stats by VpnStatus.stats.collectAsStateWithLifecycle()
     BackHandler(onBack = onDismiss)
     Surface(
         modifier = Modifier
@@ -2849,6 +2912,8 @@ private fun ParamsPanel(profile: TunnelProfile?, onDismiss: () -> Unit) {
                 Text(text = "还没有线路", color = InkMuted, fontSize = 13.sp)
             } else {
                 ConnectionDetailsCard(profile)
+                Spacer(Modifier.height(12.dp))
+                ConnectionQualityCard(stats)
             }
         }
     }
@@ -2923,6 +2988,7 @@ private fun AppearancePanel(onDismiss: () -> Unit) {
 private fun QuickActionsPanel(onDismiss: () -> Unit) {
     val context = LocalContext.current
     val autoConnect by AppSettings.autoConnectOnBoot.collectAsStateWithLifecycle()
+    val powerSaving by AppSettings.powerSaving.collectAsStateWithLifecycle()
     BackHandler(onBack = onDismiss)
     Surface(
         modifier = Modifier
@@ -2981,6 +3047,32 @@ private fun QuickActionsPanel(onDismiss: () -> Unit) {
                 )
             }
             Spacer(Modifier.height(12.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(shape)
+                    .background(CardSurface)
+                    .border(1.dp, CardBorder, shape)
+                    .padding(horizontal = 18.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("省电模式", color = Ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        "锁屏后降低通知/速率统计频率，减少后台唤醒",
+                        color = InkMuted,
+                        fontSize = 12.sp,
+                        lineHeight = 17.sp,
+                    )
+                }
+                Spacer(Modifier.width(10.dp))
+                Switch(
+                    checked = powerSaving,
+                    onCheckedChange = { AppSettings.setPowerSaving(it) },
+                )
+            }
+            Spacer(Modifier.height(12.dp))
             SettingsEntry(
                 title = "快捷设置磁贴",
                 subtitle = "在系统快捷设置中添加 Tsubasa，一键连接或断开",
@@ -2988,6 +3080,19 @@ private fun QuickActionsPanel(onDismiss: () -> Unit) {
                     runCatching {
                         context.startActivity(
                             Intent("android.settings.QUICK_SETTINGS")
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        )
+                    }
+                },
+            )
+            Spacer(Modifier.height(12.dp))
+            SettingsEntry(
+                title = "后台与电池优化",
+                subtitle = "打开系统电池优化设置，减少系统限制 VPN 后台运行",
+                onClick = {
+                    runCatching {
+                        context.startActivity(
+                            Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
                                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                         )
                     }

@@ -18,6 +18,7 @@ sealed interface VpnState {
 object VpnStatus {
     val state = MutableStateFlow<VpnState>(VpnState.Disconnected)
     val logs = MutableStateFlow<List<String>>(emptyList())
+    val stats = MutableStateFlow<EngineStats?>(null)
     private val timeFormatter = DateTimeFormatter.ofPattern("HH:mm:ss")
     private var logFile: File? = null
 
@@ -35,6 +36,7 @@ object VpnStatus {
     }
 
     fun setConnecting(profileId: String) {
+        stats.value = null
         state.value = VpnState.Connecting(profileId)
     }
 
@@ -43,7 +45,12 @@ object VpnStatus {
     }
 
     fun setDisconnected() {
+        stats.value = null
         state.value = VpnState.Disconnected
+    }
+
+    fun updateStats(snapshot: EngineStats?) {
+        stats.value = snapshot
     }
 
     @Synchronized
@@ -53,6 +60,7 @@ object VpnStatus {
     }
 
     fun setError(message: String) {
+        stats.value = null
         state.value = VpnState.Error(message)
         addLog("错误：$message")
     }

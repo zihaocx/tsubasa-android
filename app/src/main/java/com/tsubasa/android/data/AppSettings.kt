@@ -15,10 +15,12 @@ object AppSettings {
     private const val PREFS = "tsubasa_settings"
     private const val KEY_THEME = "theme_mode"
     private const val KEY_BOOT_CONNECT = "auto_connect_on_boot"
+    private const val KEY_POWER_SAVING = "power_saving"
 
     private lateinit var prefs: SharedPreferences
     val themeMode = MutableStateFlow(ThemeMode.DARK)
     val autoConnectOnBoot = MutableStateFlow(false)
+    val powerSaving = MutableStateFlow(false)
 
     @Synchronized
     fun init(context: Context) {
@@ -28,6 +30,7 @@ object AppSettings {
             it.stored == prefs.getString(KEY_THEME, null)
         } ?: ThemeMode.DARK
         autoConnectOnBoot.value = prefs.getBoolean(KEY_BOOT_CONNECT, false)
+        powerSaving.value = prefs.getBoolean(KEY_POWER_SAVING, false)
     }
 
     @Synchronized
@@ -43,6 +46,14 @@ object AppSettings {
         autoConnectOnBoot.value = enabled
         if (::prefs.isInitialized) {
             prefs.edit().putBoolean(KEY_BOOT_CONNECT, enabled).apply()
+        }
+    }
+
+    @Synchronized
+    fun setPowerSaving(enabled: Boolean) {
+        powerSaving.value = enabled
+        if (::prefs.isInitialized) {
+            prefs.edit().putBoolean(KEY_POWER_SAVING, enabled).apply()
         }
     }
 }

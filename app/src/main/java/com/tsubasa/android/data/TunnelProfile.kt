@@ -40,6 +40,9 @@ data class TunnelProfile(
     val keepaliveSeconds: Int,
     val hopSeconds: Int,
     val serverCore: String = "",
+    val look: String = "",
+    val lookName: String = "",
+    val serverPorts: Int = 0,
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("v", 1)
@@ -68,6 +71,9 @@ data class TunnelProfile(
         put("keepaliveSeconds", keepaliveSeconds)
         put("hopSeconds", hopSeconds)
         if (serverCore.isNotBlank()) put("serverCore", serverCore)
+        if (look.isNotBlank()) put("look", look)
+        if (lookName.isNotBlank()) put("lookName", lookName)
+        if (serverPorts > 0) put("serverPorts", serverPorts)
     }
 
     companion object {
@@ -106,6 +112,9 @@ data class TunnelProfile(
                 keepaliveSeconds = obj.optInt("keepaliveSeconds", 15),
                 hopSeconds = obj.optInt("hopSeconds", 0),
                 serverCore = obj.optString("serverCore", "").trim(),
+                look = obj.optString("look", "").trim(),
+                lookName = obj.optString("lookName", "").trim(),
+                serverPorts = obj.optInt("serverPorts", 0),
             )
             profile.validate()
             return profile
@@ -164,6 +173,12 @@ data class TunnelProfile(
         require(keepaliveSeconds in 1..3600) { "keepaliveSeconds 超出范围" }
         require(hopSeconds in 0..86400) { "hopSeconds 超出范围" }
         require(dns.size <= 4) { "DNS 最多 4 个" }
+        require(serverPorts in 0..64) { "serverPorts 须在 0..64" }
+        require(look.isEmpty() || look == "quic") { "look 只支持 quic 或留空" }
+        if (look == "quic") {
+            require(!obfs) { "QUIC 伪装与混淆不能同时开启" }
+            require(lookName.isNotBlank()) { "QUIC 伪装需要填写 look 域名" }
+        }
     }
 
     val connectSummary: String
@@ -172,6 +187,7 @@ data class TunnelProfile(
             append(" · ")
             append(paths).append(" 路")
             if (obfs) append(" · 混淆")
+            if (look == "quic") append(" · QUIC")
         }
 
 }

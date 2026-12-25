@@ -15,12 +15,14 @@ import android.net.VpnService
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import com.tsubasa.android.MainActivity
 import com.tsubasa.android.R
+import com.tsubasa.android.data.AppSettings
 import com.tsubasa.android.data.ProfileStore
 import com.tsubasa.android.data.SplitTunnelMode
 import com.tsubasa.android.data.SplitTunnelStore
@@ -418,6 +420,8 @@ class TsubasaVpnService : VpnService() {
             put("paths", profile.paths)
             put("obfs", profile.obfs)
             put("obfsPrefix", profile.obfsPrefix)
+            put("look", profile.look)
+            put("lookName", profile.lookName)
             put("transport", profile.transport)
             put("wireMtu", profile.wireMtu)
             put("reorder", profile.reorder)
@@ -518,34 +522,33 @@ class TsubasaVpnService : VpnService() {
             override fun run() {
                 if (stopping || VpnStatus.state.value !is VpnState.Connected) return
                 val raw = runCatching { Engine.stats() }.getOrNull()
-                if (!raw.isNullOrBlank()) {
-                    runCatching {
-                        val obj = JSONObject(raw)
-                        val latency = obj.optInt("latencyMs", 0)
-                        val down = obj.optLong("bytesDown", -1L)
-                        var rate: Long? = null
-                        if (down >= 0) {
-                            val now = SystemClock.elapsedRealtime()
-                            val previous = lastStatsBytes
-                            if (previous != null && now > lastStatsAt) {
-                                val seconds = (now - lastStatsAt) / 1000.0
-                                if (seconds > 0) {
-                                    rate = ((down - previous).coerceAtLeast(0) / seconds).toLong()
-                                }
+                val parsed = raw?.takeIf { it.isNotBlank() }?.let(EngineStats::fromJson)
+                if (parsed != null) {
+                    var rate: Long? = null
+                    val down = parsed.bytesDown
+                    if (down != null) {
+                        val now = SystemClock.elapsedRealtime()
+                        val previous = lastStatsBytes
+                        if (previous != null && now > lastStatsAt) {
+                            val seconds = (now - lastStatsAt) / 1000.0
+                            if (seconds > 0) {
+                                rate = ((down - previous).coerceAtLeast(0) / seconds).toLong()
                             }
-                            lastStatsBytes = down
-                            lastStatsAt = now
                         }
-                        val name = activeProfileId?.let { ProfileStore.find(it)?.name } ?: "Tsubasa"
-                        val detail = buildString {
-                            append(name)
-                            if (latency > 0) append(" · ${latency}ms")
-                            if (rate != null) append(" · ↓ ${formatRate(rate)}")
-                        }
-                        updateNotification(getString(R.string.notification_connected, detail))
+                        lastStatsBytes = down
+                        lastStatsAt = now
                     }
+                    val snapshot = parsed.copy(downRateBps = rate)
+                    VpnStatus.updateStats(snapshot)
+                    val name = activeProfileId?.let { ProfileStore.find(it)?.name } ?: "Tsubasa"
+                    val detail = buildString {
+                        append(name)
+                        snapshot.latencyMs?.let { append(" · ${it}ms") }
+                        rate?.let { append(" · ↓ ${formatRate(it)}") }
+                    }
+                    updateNotification(getString(R.string.notification_connected, detail))
                 }
-                mainHandler.postDelayed(this, 2000)
+                mainHandler.postDelayed(this, statsIntervalMs())
             }
         }
         statsRunnable = runnable
@@ -555,6 +558,11 @@ class TsubasaVpnService : VpnService() {
     private fun stopStatsUpdates() {
         statsRunnable?.let { mainHandler.removeCallbacks(it) }
         statsRunnable = null
+    }
+
+    private fun statsIntervalMs(): Long {
+        val interactive = getSystemService(PowerManager::class.java)?.isInteractive ?: true
+        return if (AppSettings.powerSaving.value && !interactive) 10_000L else 2_000L
     }
 
     private fun formatRate(bytesPerSecond: Long): String = when {
@@ -592,6 +600,7 @@ class TsubasaVpnService : VpnService() {
                         getString(R.string.notification_connecting, profile.name)
                     )
                 }
+                val retryDelayMs = 1500L * retryAttempts
                 mainHandler.postDelayed({
                     if (!stopping &&
                         activeProfileId == retryingProfile &&
@@ -599,7 +608,7 @@ class TsubasaVpnService : VpnService() {
                     ) {
                         connectProfile(retryingProfile)
                     }
-                }, 2000)
+                }, retryDelayMs)
                 return
             }
         }

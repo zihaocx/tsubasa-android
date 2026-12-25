@@ -7,6 +7,7 @@
 #                        [--port-hop 1..64 | --no-port-hop]
 #                        [--name NAME] [--paths 1..16] [--fec|--no-fec]
 #                        [--obfs|--no-obfs] [--password PW]
+#                        [--look quic --look-site HOST:PORT | --no-look]
 #                        [--new-password] [--wire-mtu 1452] [--tun-mtu 1380]
 #                        [--show-link] [--uninstall]
 #
@@ -29,6 +30,9 @@ PASSWORD=""
 NEW_PASSWORD=0
 FEC=1
 OBFS=1
+LOOK=""
+LOOK_SITE=""
+LOOK_EXPLICIT=0
 PATHS="4"
 PATHS_EXPLICIT=0
 HOP=0
@@ -103,6 +107,9 @@ parse_args() {
             --no-fec) FEC=0; shift ;;
             --obfs) OBFS=1; shift ;;
             --no-obfs) OBFS=0; shift ;;
+            --look) LOOK="${2:?--look 需要参数}"; LOOK_EXPLICIT=1; shift 2 ;;
+            --look-site) LOOK_SITE="${2:?--look-site 需要参数}"; LOOK_EXPLICIT=1; shift 2 ;;
+            --no-look) LOOK=""; LOOK_SITE=""; LOOK_EXPLICIT=1; shift ;;
             --new-password) NEW_PASSWORD=1; shift ;;
             --show-link) SHOW_LINK_ONLY=1; shift ;;
             --uninstall) UNINSTALL=1; shift ;;
@@ -131,6 +138,13 @@ parse_args() {
     [ "$WIRE_MTU" -ge 576 ] && [ "$WIRE_MTU" -le 9000 ] || die "wire-mtu 超出范围"
     [ "$TUN_MTU" -ge 576 ] && [ "$TUN_MTU" -le 9000 ] || die "tun-mtu 超出范围"
     [ "$TUN_MTU" -le "$WIRE_MTU" ] || die "tun-mtu 不应大于 wire-mtu"
+    case "$LOOK" in
+        ''|quic) ;;
+        *) die "look 只支持 quic 或留空" ;;
+    esac
+    if [ "$LOOK" = "quic" ] && [ "$LOOK_EXPLICIT" -eq 1 ] && [ -z "$LOOK_SITE" ]; then
+        die "--look quic 需要同时指定 --look-site HOST:PORT"
+    fi
 }
 
 prompt_paths() {
@@ -165,6 +179,40 @@ prompt_paths() {
             return 0
         fi
         printf '范围是 1 到 16。\n' >/dev/tty
+    done
+}
+
+prompt_look() {
+    if [ "$LOOK_EXPLICIT" -eq 1 ]; then
+        if [ "$LOOK" = "quic" ]; then
+            OBFS=0
+            say "QUIC 伪装已启用，伪装站点：${LOOK_SITE}"
+        fi
+        return 0
+    fi
+    if ! { : </dev/tty; } 2>/dev/null; then
+        say "未检测到交互终端，QUIC 伪装默认关闭"
+        return 0
+    fi
+    local answer site
+    while :; do
+        printf '\n[tsubasa] 是否启用 QUIC 伪装 look？[y/N]（默认不启用）：' >/dev/tty
+        IFS= read -r answer < /dev/tty || { LOOK=""; break; }
+        answer="${answer//[[:space:]]/}"
+        case "${answer,,}" in
+            ''|n|no|0|否) LOOK=""; break ;;
+            y|yes|1|是)
+                LOOK="quic"
+                site="www.cloudflare.com:443"
+                printf 'QUIC 伪装站点（HOST:PORT，回车默认 %s）：' "$site" >/dev/tty
+                IFS= read -r answer < /dev/tty || answer=""
+                answer="${answer//[[:space:]]/}"
+                LOOK_SITE="${answer:-$site}"
+                OBFS=0
+                break
+                ;;
+            *) printf '请输入 y 或 n。\n' >/dev/tty ;;
+        esac
     done
 }
 
@@ -363,6 +411,9 @@ write_config() {
     local flags="-mode server -listen :${listen} -tun-addr ${TUN_ADDR} -gateway -fec"
     [ "$FEC" -eq 0 ] && flags="${flags/ -fec/}"
     [ "$OBFS" -eq 1 ] && flags="$flags -obfs"
+    if [ "$LOOK" = "quic" ]; then
+        flags="$flags -look quic -look-site ${LOOK_SITE}"
+    fi
     # Server always offers streams; a packet-only Android client simply does
     # not negotiate them and keeps carrying TCP inside the tunnel.
     flags="$flags -streams"
@@ -446,9 +497,9 @@ make_link() {
         *:*) host_for_link="[$host_for_link]" ;;
     esac
     local server_json="${host_for_link}:${PORT}"
-    LINK=$(python3 - "$NAME" "$server_json" "$PASSWORD" "$FEC" "$OBFS" "$PATHS" "$WIRE_MTU" "$TUN_MTU" "$VERSION" <<'PY'
+    LINK=$(python3 - "$NAME" "$server_json" "$PASSWORD" "$FEC" "$OBFS" "$PATHS" "$WIRE_MTU" "$TUN_MTU" "$VERSION" "$LOOK" "$LOOK_SITE" "$HOP" "$HOP_PORTS" <<'PY'
 import base64, json, sys
-name, server, password, fec, obfs, paths, wire_mtu, tun_mtu, server_core = sys.argv[1:]
+name, server, password, fec, obfs, paths, wire_mtu, tun_mtu, server_core, look, look_site, hop, hop_ports = sys.argv[1:]
 doc = {
     "v": 1,
     "name": name,
@@ -475,6 +526,9 @@ doc = {
     "keepaliveSeconds": 15,
     "hopSeconds": 0,
     "serverCore": server_core,
+    "look": look,
+    "lookName": look_site.rsplit(":", 1)[0] if look == "quic" else "",
+    "serverPorts": int(hop_ports) if hop == "1" else 0,
 }
 raw = json.dumps(doc, ensure_ascii=False, separators=(",", ":")).encode()
 payload = base64.urlsafe_b64encode(raw).decode().rstrip("=")
@@ -532,6 +586,7 @@ main() {
 
     prompt_paths
     prompt_connection
+    prompt_look
     install_deps
     load_existing
     guess_host

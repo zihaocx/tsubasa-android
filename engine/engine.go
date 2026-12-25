@@ -51,6 +51,8 @@ type Config struct {
 	Paths            int      `json:"paths"`
 	Obfs             bool     `json:"obfs"`
 	ObfsPrefix       string   `json:"obfsPrefix"`
+	Look             string   `json:"look"`
+	LookName         string   `json:"lookName"`
 	Transport        string   `json:"transport"`
 	WireMtu          int      `json:"wireMtu"`
 	Reorder          bool     `json:"reorder"`
@@ -155,6 +157,18 @@ func Start(configJSON string, tunFD int, protector Protector, events Events) (re
 	if cfg.ObfsPrefix == "" {
 		cfg.ObfsPrefix = "none"
 	}
+	switch cfg.Look {
+	case "":
+	case "quic":
+		if cfg.Obfs {
+			return errors.New("relay: QUIC look cannot be combined with obfs")
+		}
+		if strings.TrimSpace(cfg.LookName) == "" {
+			return errors.New("relay: QUIC look needs lookName")
+		}
+	default:
+		return fmt.Errorf("relay: invalid look %q", cfg.Look)
+	}
 
 	servers, err := parseServers(cfg.Servers)
 	if err != nil {
@@ -190,6 +204,8 @@ func Start(configJSON string, tunFD int, protector Protector, events Events) (re
 		},
 		Obfs:       cfg.Obfs,
 		ObfsPrefix: cfg.ObfsPrefix,
+		Look:       cfg.Look,
+		LookName:   cfg.LookName,
 		Transport:  "udp",
 		Reorder:    cfg.Reorder,
 		Router:     streamRouter,
@@ -287,14 +303,56 @@ func Stats() string {
 	if latency <= 0 {
 		latency = st.MinRTT
 	}
+	type pathStat struct {
+		ID          int     `json:"id"`
+		Active      bool    `json:"active"`
+		MinRttMs    int64   `json:"minRttMs"`
+		LossPercent float64 `json:"lossPercent"`
+		RateBps     int64   `json:"rateBps"`
+	}
+	statsPaths := client.Paths()
+	paths := make([]pathStat, 0, len(statsPaths))
+	activePaths := 0
+	for _, p := range statsPaths {
+		if p.Active {
+			activePaths++
+		}
+		paths = append(paths, pathStat{
+			ID:          int(p.ID),
+			Active:      p.Active,
+			MinRttMs:    p.MinRTT.Milliseconds(),
+			LossPercent: p.Loss * 100,
+			RateBps:     int64(p.Rate),
+		})
+	}
 	out, err := json.Marshal(struct {
-		LatencyMs int64  `json:"latencyMs"`
-		BytesDown uint64 `json:"bytesDown"`
-		BytesUp   uint64 `json:"bytesUp"`
+		LatencyMs   int64      `json:"latencyMs"`
+		MinRttMs    int64      `json:"minRttMs"`
+		LossPercent float64    `json:"lossPercent"`
+		ActivePaths int        `json:"activePaths"`
+		TotalPaths  int        `json:"totalPaths"`
+		BtlBwBps    int64      `json:"btlBwBps"`
+		WindowHi    int        `json:"windowHi"`
+		Secured     bool       `json:"secured"`
+		BytesDown   uint64     `json:"bytesDown"`
+		BytesUp     uint64     `json:"bytesUp"`
+		Delivered   uint64     `json:"delivered"`
+		Recovered   uint64     `json:"recovered"`
+		Paths       []pathStat `json:"paths"`
 	}{
-		LatencyMs: latency.Milliseconds(),
-		BytesDown: st.BytesDown,
-		BytesUp:   st.BytesUp,
+		LatencyMs:   latency.Milliseconds(),
+		MinRttMs:    st.MinRTT.Milliseconds(),
+		LossPercent: st.Loss * 100,
+		ActivePaths: activePaths,
+		TotalPaths:  len(statsPaths),
+		BtlBwBps:    int64(st.BtlBw),
+		WindowHi:    st.Window.Hi,
+		Secured:     st.Secured,
+		BytesDown:   st.BytesDown,
+		BytesUp:     st.BytesUp,
+		Delivered:   st.Delivered,
+		Recovered:   st.Recovered,
+		Paths:       paths,
 	})
 	if err != nil {
 		return "{}"

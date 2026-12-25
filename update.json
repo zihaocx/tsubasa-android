@@ -1,8 +1,8 @@
 {
-  "versionName": "1.0.13",
-  "versionCode": 31042,
+  "versionName": "1.0.14",
+  "versionCode": 31043,
   "coreVersion": "31034",
-  "apkUrl": "https://github.com/zihaocx/tsubasa-android/releases/download/v1.0.13/Tsubasa-1.0.13-arm64-release.apk",
-  "sha256": "9bce147d3e64c6a342a466bbe19d179879032c4044e7ffb03ac04142704c8a39",
-  "notes": "P1：IPv6 双栈开关、每条线路独立参数编辑、快捷设置磁贴/开机自动连接/通知实时统计、分应用搜索与批量选择、深色/浅色/跟随系统主题。"
+  "apkUrl": "https://github.com/zihaocx/tsubasa-android/releases/download/v1.0.14/Tsubasa-1.0.14-arm64-release.apk",
+  "sha256": "d524f077059af473a5209715307abd0ac05cf94a8324705fbca3facfbb5ae23d",
+  "notes": "P2：服务端/客户端 QUIC 伪装 look、链路质量与逐路径统计、端口跳跃范围展示、自适应重连和锁屏省电模式。"
 }
