@@ -27,6 +27,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -68,17 +69,22 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -95,6 +101,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -105,15 +112,18 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.tsubasa.android.BuildConfig
 import com.tsubasa.android.CrashLog
 import com.tsubasa.android.LinkInbox
 import com.tsubasa.android.R
+import com.tsubasa.android.data.AppSettings
 import com.tsubasa.android.data.ProfileStore
 import com.tsubasa.android.data.SplitTunnelConfig
 import com.tsubasa.android.data.SplitTunnelMode
 import com.tsubasa.android.data.SplitTunnelStore
+import com.tsubasa.android.data.ThemeMode
 import com.tsubasa.android.data.TunnelProfile
 import com.tsubasa.android.engine.Engine
 import com.tsubasa.android.update.AppUpdateInfo
@@ -130,47 +140,200 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-// “深海翼”主题：与品牌 Logo 同源的深海军蓝 + 青→紫渐变。
-private val Ink = Color(0xFFE8ECFF)
-private val InkSecondary = Color(0xFFA9B8E2)
-private val InkMuted = Color(0xFF8FA3D9)
-private val Accent = Color(0xFF2E7CF6)
-private val AccentAlt = Color(0xFF7C3AED)
-private val AccentCyan = Color(0xFF00E5FF)
-private val Positive = Color(0xFF22C55E)
-private val Danger = Color(0xFFF87171)
-private val RingOff = Color(0xFF33406E)
-private val DarkTop = Color(0xFF101736)
-private val DarkBottom = Color(0xFF070B24)
-private val DarkDialog = Color(0xFF101832)
-private val PanelShape = RoundedCornerShape(24.dp)
+// “深海翼”主题：深色为默认，浅色/跟随系统由 AppSettings 控制。
+private data class AppPalette(
+    val ink: Color,
+    val inkSecondary: Color,
+    val inkMuted: Color,
+    val accent: Color,
+    val accentAlt: Color,
+    val accentCyan: Color,
+    val positive: Color,
+    val danger: Color,
+    val ringOff: Color,
+    val top: Color,
+    val mid: Color,
+    val bottom: Color,
+    val dialog: Color,
+    val cardSurface: Color,
+    val cardBorder: Color,
+    val softSurface: Color,
+    val softBorder: Color,
+    val softAccent: Color,
+    val settingsBg: Color,
+    val linkText: Color,
+    val logBg: Color,
+    val logText: Color,
+    val heroText: Color,
+    val logoBox: Color,
+    val primaryContainer: Color,
+    val surfaceVariant: Color,
+)
 
-// Cards use 7% white over the navy gradient, as specified by the design.
-private val CardSurface = Color.White.copy(alpha = 0.07f)
-private val CardBorder = Color.White.copy(alpha = 0.10f)
-private val SoftSurface = Color.White.copy(alpha = 0.06f)
-private val SoftBorder = Color.White.copy(alpha = 0.10f)
-private val SoftAccent = Color(0x1F2E7CF6)
+private val DarkPalette = AppPalette(
+    ink = Color(0xFFE8ECFF),
+    inkSecondary = Color(0xFFA9B8E2),
+    inkMuted = Color(0xFF8FA3D9),
+    accent = Color(0xFF2E7CF6),
+    accentAlt = Color(0xFF7C3AED),
+    accentCyan = Color(0xFF00E5FF),
+    positive = Color(0xFF22C55E),
+    danger = Color(0xFFF87171),
+    ringOff = Color(0xFF33406E),
+    top = Color(0xFF101736),
+    mid = Color(0xFF0B1230),
+    bottom = Color(0xFF070B24),
+    dialog = Color(0xFF101832),
+    cardSurface = Color.White.copy(alpha = 0.07f),
+    cardBorder = Color.White.copy(alpha = 0.10f),
+    softSurface = Color.White.copy(alpha = 0.06f),
+    softBorder = Color.White.copy(alpha = 0.10f),
+    softAccent = Color(0x1F2E7CF6),
+    settingsBg = Color(0xFF0B1230),
+    linkText = Color(0xFF8FB8FF),
+    logBg = Color(0xFF060B19),
+    logText = Color(0xFFB9F6D8),
+    heroText = Color(0xFFD7FAFF),
+    logoBox = Color(0xFF0B1028),
+    primaryContainer = Color(0xFF16356B),
+    surfaceVariant = Color(0xFF1B2748),
+)
+
+private val LightPalette = AppPalette(
+    ink = Color(0xFF0B1230),
+    inkSecondary = Color(0xFF4B5B85),
+    inkMuted = Color(0xFF6B7BA6),
+    accent = Color(0xFF2E7CF6),
+    accentAlt = Color(0xFF7C3AED),
+    accentCyan = Color(0xFF0097B2),
+    positive = Color(0xFF15803D),
+    danger = Color(0xFFDC2626),
+    ringOff = Color(0xFFB8C4E6),
+    top = Color(0xFFF7FAFF),
+    mid = Color(0xFFEEF3FF),
+    bottom = Color(0xFFE4ECFF),
+    dialog = Color(0xFFFFFFFF),
+    cardSurface = Color(0xFFFFFFFF),
+    cardBorder = Color(0x1A0B1230),
+    softSurface = Color(0x0F0B1230),
+    softBorder = Color(0x1A0B1230),
+    softAccent = Color(0x1F2E7CF6),
+    settingsBg = Color(0xFFF4F7FF),
+    linkText = Color(0xFF2E5BFF),
+    logBg = Color(0xFFF0F4FF),
+    logText = Color(0xFF0B5B3A),
+    heroText = Color(0xFF0B1230),
+    logoBox = Color(0xFFE8EEFF),
+    primaryContainer = Color(0xFFDCE8FF),
+    surfaceVariant = Color(0xFFE8EEFF),
+)
+
+private val LocalAppPalette = staticCompositionLocalOf { DarkPalette }
+
+private val Ink: Color
+    @Composable get() = LocalAppPalette.current.ink
+private val InkSecondary: Color
+    @Composable get() = LocalAppPalette.current.inkSecondary
+private val InkMuted: Color
+    @Composable get() = LocalAppPalette.current.inkMuted
+private val Accent: Color
+    @Composable get() = LocalAppPalette.current.accent
+private val AccentAlt: Color
+    @Composable get() = LocalAppPalette.current.accentAlt
+private val AccentCyan: Color
+    @Composable get() = LocalAppPalette.current.accentCyan
+private val Positive: Color
+    @Composable get() = LocalAppPalette.current.positive
+private val Danger: Color
+    @Composable get() = LocalAppPalette.current.danger
+private val RingOff: Color
+    @Composable get() = LocalAppPalette.current.ringOff
+private val DarkTop: Color
+    @Composable get() = LocalAppPalette.current.top
+private val DarkBottom: Color
+    @Composable get() = LocalAppPalette.current.bottom
+private val DarkDialog: Color
+    @Composable get() = LocalAppPalette.current.dialog
+private val CardSurface: Color
+    @Composable get() = LocalAppPalette.current.cardSurface
+private val CardBorder: Color
+    @Composable get() = LocalAppPalette.current.cardBorder
+private val SoftSurface: Color
+    @Composable get() = LocalAppPalette.current.softSurface
+private val SoftBorder: Color
+    @Composable get() = LocalAppPalette.current.softBorder
+private val SoftAccent: Color
+    @Composable get() = LocalAppPalette.current.softAccent
+private val SettingsBg: Color
+    @Composable get() = LocalAppPalette.current.settingsBg
+private val LinkText: Color
+    @Composable get() = LocalAppPalette.current.linkText
+private val LogBg: Color
+    @Composable get() = LocalAppPalette.current.logBg
+private val LogText: Color
+    @Composable get() = LocalAppPalette.current.logText
+private val HeroText: Color
+    @Composable get() = LocalAppPalette.current.heroText
+private val LogoBox: Color
+    @Composable get() = LocalAppPalette.current.logoBox
+private val PanelShape = RoundedCornerShape(24.dp)
 
 @Composable
 fun TsubasaTheme(content: @Composable () -> Unit) {
-    MaterialTheme(
-        colorScheme = darkColorScheme(
-            primary = Accent,
-            onPrimary = Color.White,
-            primaryContainer = Color(0xFF16356B),
-            onPrimaryContainer = Ink,
-            background = DarkBottom,
-            onBackground = Ink,
-            surface = DarkDialog,
-            onSurface = Ink,
-            surfaceVariant = Color(0xFF1B2748),
-            onSurfaceVariant = InkMuted,
-            outline = CardBorder,
-            error = Danger,
-        ),
-        content = content,
-    )
+    val mode by AppSettings.themeMode.collectAsStateWithLifecycle()
+    val systemDark = isSystemInDarkTheme()
+    val dark = when (mode) {
+        ThemeMode.DARK -> true
+        ThemeMode.LIGHT -> false
+        ThemeMode.SYSTEM -> systemDark
+    }
+    val palette = if (dark) DarkPalette else LightPalette
+    val view = LocalView.current
+    if (!view.isInEditMode) {
+        SideEffect {
+            val window = (view.context as? Activity)?.window ?: return@SideEffect
+            WindowCompat.getInsetsController(window, view).apply {
+                isAppearanceLightStatusBars = !dark
+                isAppearanceLightNavigationBars = !dark
+            }
+        }
+    }
+    CompositionLocalProvider(LocalAppPalette provides palette) {
+        MaterialTheme(
+            colorScheme = if (dark) {
+                darkColorScheme(
+                    primary = palette.accent,
+                    onPrimary = Color.White,
+                    primaryContainer = palette.primaryContainer,
+                    onPrimaryContainer = palette.ink,
+                    background = palette.bottom,
+                    onBackground = palette.ink,
+                    surface = palette.dialog,
+                    onSurface = palette.ink,
+                    surfaceVariant = palette.surfaceVariant,
+                    onSurfaceVariant = palette.inkMuted,
+                    outline = palette.cardBorder,
+                    error = palette.danger,
+                )
+            } else {
+                lightColorScheme(
+                    primary = palette.accent,
+                    onPrimary = Color.White,
+                    primaryContainer = palette.primaryContainer,
+                    onPrimaryContainer = palette.ink,
+                    background = palette.bottom,
+                    onBackground = palette.ink,
+                    surface = palette.dialog,
+                    onSurface = palette.ink,
+                    surfaceVariant = palette.surfaceVariant,
+                    onSurfaceVariant = palette.inkMuted,
+                    outline = palette.cardBorder,
+                    error = palette.danger,
+                )
+            },
+            content = content,
+        )
+    }
 }
 
 @Composable
@@ -213,6 +376,7 @@ fun AppScreen() {
     var showSettings by remember { mutableStateOf(false) }
     var importSeed by remember { mutableStateOf("") }
     var renameTarget by remember { mutableStateOf<TunnelProfile?>(null) }
+    var editTarget by remember { mutableStateOf<TunnelProfile?>(null) }
     var showSplitTunnel by remember { mutableStateOf(false) }
     var pendingConnectId by remember { mutableStateOf<String?>(null) }
     var crashText by remember { mutableStateOf(CrashLog.last?.let(::crashSummary)) }
@@ -405,6 +569,7 @@ fun AppScreen() {
                                 }
                             },
                             onRename = { renameTarget = profile },
+                            onEdit = { editTarget = profile },
                             onDelete = {
                                 val activeId = when (val state = vpnState) {
                                     is VpnState.Connected -> state.profileId
@@ -498,6 +663,29 @@ fun AppScreen() {
         )
     }
 
+    editTarget?.let { target ->
+        ProfileEditDialog(
+            profile = target,
+            onDismiss = { editTarget = null },
+            onSave = { updated ->
+                if (!ProfileStore.update(updated)) {
+                    return@ProfileEditDialog "保存失败"
+                }
+                val activeId = when (val state = vpnState) {
+                    is VpnState.Connected -> state.profileId
+                    is VpnState.Connecting -> state.profileId
+                    else -> null
+                }
+                scope.launch {
+                    snackbar.showSnackbar(
+                        if (activeId == target.id) "参数已保存，重连后生效" else "线路参数已保存"
+                    )
+                }
+                null
+            },
+        )
+    }
+
     if (showSplitTunnel) {
         SplitTunnelDialog(
             initial = splitConfig,
@@ -517,10 +705,13 @@ fun AppScreen() {
     }
 }
 
-private fun Modifier.backdrop(): Modifier = drawBehind {
+@Composable
+private fun Modifier.backdrop(): Modifier {
+    val palette = LocalAppPalette.current
+    return drawBehind {
     drawRect(
         Brush.linearGradient(
-            colors = listOf(DarkTop, Color(0xFF0B1230), DarkBottom),
+            colors = listOf(palette.top, palette.mid, palette.bottom),
             start = Offset(0f, 0f),
             end = Offset(size.width, size.height),
         )
@@ -544,6 +735,7 @@ private fun Modifier.backdrop(): Modifier = drawBehind {
         radius = size.width * 0.9f,
         center = Offset(size.width * 0.08f, size.height * 0.78f),
     )
+    }
 }
 
 @Composable
@@ -586,7 +778,7 @@ private fun AppHeader(onAdd: () -> Unit, onSettings: () -> Unit) {
             modifier = Modifier
                 .size(40.dp)
                 .clip(CircleShape)
-                .background(Color.White.copy(alpha = 0.07f))
+                .background(SoftSurface)
                 .border(1.dp, CardBorder, CircleShape)
                 .clickable(role = Role.Button, onClick = onSettings),
             contentAlignment = Alignment.Center,
@@ -594,7 +786,7 @@ private fun AppHeader(onAdd: () -> Unit, onSettings: () -> Unit) {
             Icon(
                 painter = painterResource(R.drawable.ic_settings),
                 contentDescription = "设置",
-                tint = Color(0xFFAFC2F0),
+                tint = InkSecondary,
                 modifier = Modifier.size(20.dp),
             )
         }
@@ -694,6 +886,7 @@ private fun HeroCard(
         }
     }
     val duration = connectedSince?.let { formatDuration(nowMs - it) }.orEmpty()
+    val arcColor = HeroText
 
     Column(
         modifier = Modifier
@@ -733,7 +926,7 @@ private fun HeroCard(
                 )
                 if (connecting) {
                     drawArc(
-                        color = Color(0xFFD7FAFF),
+                        color = arcColor,
                         startAngle = spin,
                         sweepAngle = 78f,
                         useCenter = false,
@@ -965,7 +1158,7 @@ private fun EmptyHero(onImport: () -> Unit) {
                 modifier = Modifier
                     .size(62.dp)
                     .clip(RoundedCornerShape(18.dp))
-                    .background(Color(0xFF0B1028)),
+                    .background(LogoBox),
                 contentAlignment = Alignment.Center,
             ) {
                 Image(
@@ -1017,6 +1210,7 @@ private fun ProfileRow(
     selected: Boolean,
     onSelect: () -> Unit,
     onRename: () -> Unit,
+    onEdit: () -> Unit,
     onDelete: () -> Unit,
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
@@ -1064,7 +1258,7 @@ private fun ProfileRow(
                 Icon(
                     painter = painterResource(R.drawable.ic_check),
                     contentDescription = null,
-                    tint = Color(0xFF8FB8FF),
+                    tint = LinkText,
                     modifier = Modifier.size(20.dp),
                 )
             } else {
@@ -1080,6 +1274,13 @@ private fun ProfileRow(
             expanded = menuExpanded,
             onDismissRequest = { menuExpanded = false },
         ) {
+            DropdownMenuItem(
+                text = { Text("编辑参数", color = Ink) },
+                onClick = {
+                    menuExpanded = false
+                    onEdit()
+                },
+            )
             DropdownMenuItem(
                 text = { Text("重命名", color = Ink) },
                 onClick = {
@@ -1217,6 +1418,8 @@ private fun ConnectionDetailsCard(profile: TunnelProfile) {
             DetailRow(stringResource(R.string.details_mtu), mtu)
             DetailDivider()
             DetailRow(stringResource(R.string.details_dns), dns)
+            DetailDivider()
+            DetailRow("IPv6", if (profile.blockIPv6) "已屏蔽" else "已启用（双栈）")
         }
     }
 }
@@ -1353,6 +1556,163 @@ private fun RenameDialog(
 }
 
 @Composable
+private fun ProfileEditDialog(
+    profile: TunnelProfile,
+    onDismiss: () -> Unit,
+    onSave: (TunnelProfile) -> String?,
+) {
+    var name by remember(profile.id) { mutableStateOf(profile.name) }
+    var paths by remember(profile.id) { mutableStateOf(profile.paths.toString()) }
+    var fec by remember(profile.id) { mutableStateOf(profile.fec) }
+    var fecGen by remember(profile.id) { mutableStateOf(profile.fecGen.toString()) }
+    var fecMin by remember(profile.id) { mutableStateOf(profile.fecMin.toString()) }
+    var fecTarget by remember(profile.id) { mutableStateOf(profile.fecTarget.toString()) }
+    var harq by remember(profile.id) { mutableStateOf(profile.harq) }
+    var obfs by remember(profile.id) { mutableStateOf(profile.obfs) }
+    var obfsPrefix by remember(profile.id) { mutableStateOf(profile.obfsPrefix) }
+    var wireMtu by remember(profile.id) { mutableStateOf(profile.wireMtu.toString()) }
+    var tunMtu by remember(profile.id) { mutableStateOf(profile.tunMtu.toString()) }
+    var dnsText by remember(profile.id) { mutableStateOf(profile.dns.joinToString(", ")) }
+    var keepalive by remember(profile.id) { mutableStateOf(profile.keepaliveSeconds.toString()) }
+    var hop by remember(profile.id) { mutableStateOf(profile.hopSeconds.toString()) }
+    var blockIPv6 by remember(profile.id) { mutableStateOf(profile.blockIPv6) }
+    var calibrate by remember(profile.id) { mutableStateOf(profile.calibrate) }
+    var pmtu by remember(profile.id) { mutableStateOf(profile.pmtu) }
+    var reorder by remember(profile.id) { mutableStateOf(profile.reorder) }
+    var error by remember(profile.id) { mutableStateOf<String?>(null) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = DarkDialog,
+        shape = RoundedCornerShape(28.dp),
+        title = {
+            Text(
+                text = "编辑线路参数",
+                color = Ink,
+                fontWeight = FontWeight.Bold,
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 520.dp)
+                    .verticalScroll(rememberScrollState()),
+            ) {
+                ProfileField("线路名称", name) { name = it; error = null }
+                ProfileField("路径数（1–16）", paths) { paths = it; error = null }
+                ProfileSwitchRow("FEC 前向纠错", fec) { fec = it; error = null }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ProfileField("FEC gen", fecGen, Modifier.weight(1f)) { fecGen = it; error = null }
+                    ProfileField("FEC min", fecMin, Modifier.weight(1f)) { fecMin = it; error = null }
+                }
+                ProfileField("FEC target（0–1）", fecTarget) { fecTarget = it; error = null }
+                ProfileSwitchRow("HARQ", harq) { harq = it; error = null }
+                ProfileSwitchRow("混淆", obfs) { obfs = it; error = null }
+                ProfileField("混淆前缀（none / tls）", obfsPrefix) { obfsPrefix = it; error = null }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ProfileField("Wire MTU", wireMtu, Modifier.weight(1f)) { wireMtu = it; error = null }
+                    ProfileField("TUN MTU", tunMtu, Modifier.weight(1f)) { tunMtu = it; error = null }
+                }
+                ProfileField("DNS（逗号分隔，最多 4 个）", dnsText) { dnsText = it; error = null }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ProfileField("Keepalive 秒", keepalive, Modifier.weight(1f)) { keepalive = it; error = null }
+                    ProfileField("端口跳跃秒", hop, Modifier.weight(1f)) { hop = it; error = null }
+                }
+                ProfileSwitchRow("屏蔽 IPv6（关闭后启用双栈）", blockIPv6) { blockIPv6 = it; error = null }
+                ProfileSwitchRow("PMTU 探测", pmtu) { pmtu = it; error = null }
+                ProfileSwitchRow("路径校准", calibrate) { calibrate = it; error = null }
+                ProfileSwitchRow("乱序恢复", reorder) { reorder = it; error = null }
+                if (error != null) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(error.orEmpty(), color = Danger, fontSize = 12.sp)
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    val updated = runCatching {
+                        profile.copy(
+                            name = name.trim(),
+                            paths = paths.trim().toInt(),
+                            fec = fec,
+                            fecGen = fecGen.trim().toInt(),
+                            fecMin = fecMin.trim().toInt(),
+                            fecTarget = fecTarget.trim().toDouble(),
+                            harq = harq,
+                            obfs = obfs,
+                            obfsPrefix = obfsPrefix.trim().ifBlank { "none" },
+                            wireMtu = wireMtu.trim().toInt(),
+                            tunMtu = tunMtu.trim().toInt(),
+                            dns = dnsText.split(',', ' ', '\n')
+                                .map { it.trim() }
+                                .filter { it.isNotEmpty() }
+                                .distinct(),
+                            keepaliveSeconds = keepalive.trim().toInt(),
+                            hopSeconds = hop.trim().toInt(),
+                            blockIPv6 = blockIPv6,
+                            calibrate = calibrate,
+                            pmtu = pmtu,
+                            reorder = reorder,
+                        ).also { it.validate() }
+                    }.getOrElse {
+                        error = it.message ?: "参数格式错误"
+                        null
+                    }
+                    if (updated != null) {
+                        val err = onSave(updated)
+                        if (err == null) onDismiss() else error = err
+                    }
+                },
+                shape = RoundedCornerShape(99.dp),
+            ) {
+                Text("保存")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("取消")
+            }
+        },
+    )
+}
+
+@Composable
+private fun ProfileField(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier,
+    onChange: (String) -> Unit,
+) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = onChange,
+        modifier = modifier.fillMaxWidth(),
+        label = { Text(label) },
+        singleLine = true,
+        shape = RoundedCornerShape(14.dp),
+    )
+}
+
+@Composable
+private fun ProfileSwitchRow(
+    label: String,
+    checked: Boolean,
+    onChange: (Boolean) -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, color = Ink, fontSize = 13.sp, modifier = Modifier.weight(1f))
+        Switch(checked = checked, onCheckedChange = onChange)
+    }
+}
+
+@Composable
 private fun SplitTunnelPill(
     config: SplitTunnelConfig,
     onClick: () -> Unit,
@@ -1418,7 +1778,11 @@ private fun SplitTunnelPill(
     }
 }
 
-private data class AppEntry(val packageName: String, val label: String)
+private data class AppEntry(
+    val packageName: String,
+    val label: String,
+    val lastUpdateTime: Long,
+)
 
 private fun loadLaunchableApps(context: Context): List<AppEntry> {
     val pm = context.packageManager
@@ -1435,7 +1799,11 @@ private fun loadLaunchableApps(context: Context): List<AppEntry> {
         val pkg = appInfo.packageName
         if (pkg == context.packageName) return@mapNotNull null
         val label = runCatching { appInfo.loadLabel(pm).toString() }.getOrDefault(pkg)
-        AppEntry(pkg, label)
+        val lastUpdate = runCatching {
+            @Suppress("DEPRECATION")
+            pm.getPackageInfo(pkg, 0).lastUpdateTime
+        }.getOrDefault(0L)
+        AppEntry(pkg, label, lastUpdate)
     }.distinctBy { it.packageName }.sortedBy { it.label.lowercase() }
 }
 
@@ -1482,16 +1850,19 @@ private fun SplitTunnelDialog(
     var selected by remember(initial) { mutableStateOf(initial.packages) }
     var apps by remember { mutableStateOf<List<AppEntry>?>(null) }
     var query by remember { mutableStateOf("") }
+    var sortRecent by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(Unit) {
         apps = withContext(Dispatchers.IO) { loadLaunchableApps(context) }
     }
 
-    val filtered = remember(apps, query) {
-        val list = apps.orEmpty()
+    val filtered = remember(apps, query, sortRecent) {
+        val base = apps.orEmpty().let { list ->
+            if (sortRecent) list.sortedByDescending { it.lastUpdateTime } else list
+        }
         val q = query.trim().lowercase()
-        if (q.isEmpty()) list else list.filter {
+        if (q.isEmpty()) base else base.filter {
             it.label.lowercase().contains(q) || it.packageName.lowercase().contains(q)
         }
     }
@@ -1561,7 +1932,28 @@ private fun SplitTunnelDialog(
                         singleLine = true,
                         shape = RoundedCornerShape(16.dp),
                     )
-                    Spacer(Modifier.height(6.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        TextButton(onClick = {
+                            selected = selected + filtered.map { it.packageName }
+                            error = null
+                        }) { Text("全选") }
+                        TextButton(onClick = {
+                            val next = selected.toMutableSet()
+                            filtered.forEach { app ->
+                                if (!next.add(app.packageName)) next.remove(app.packageName)
+                            }
+                            selected = next
+                            error = null
+                        }) { Text("反选") }
+                        Spacer(Modifier.weight(1f))
+                        TextButton(onClick = { sortRecent = !sortRecent }) {
+                            Text(if (sortRecent) "按名称" else "最近更新")
+                        }
+                    }
+                    Spacer(Modifier.height(2.dp))
 
                     when (val list = apps) {
                         null -> {
@@ -1735,7 +2127,7 @@ private fun ImportDialog(
                 indication = null,
                 onClick = {},
             ),
-        color = Color(0xFF0B1230),
+        color = SettingsBg,
     ) {
         Column(
             modifier = Modifier
@@ -1973,7 +2365,7 @@ private fun VersionPanel(profile: TunnelProfile?, onDismiss: () -> Unit) {
                 indication = null,
                 onClick = {},
             ),
-        color = Color(0xFF0B1230),
+        color = SettingsBg,
     ) {
         Column(
             modifier = Modifier
@@ -1991,7 +2383,7 @@ private fun VersionPanel(profile: TunnelProfile?, onDismiss: () -> Unit) {
                 )
                 Spacer(Modifier.weight(1f))
                 TextButton(onClick = onDismiss) {
-                    Text("返回", color = Color(0xFF8FB8FF))
+                    Text("返回", color = LinkText)
                 }
             }
             Spacer(Modifier.height(12.dp))
@@ -2185,7 +2577,7 @@ private fun VersionPanel(profile: TunnelProfile?, onDismiss: () -> Unit) {
 }
 
 private enum class SettingsPage {
-    HOME, VERSION, LOGS, PARAMS, APPEARANCE, ABOUT
+    HOME, VERSION, LOGS, PARAMS, QUICK, APPEARANCE, ABOUT
 }
 
 @Composable
@@ -2199,6 +2591,7 @@ private fun SettingsPanel(profile: TunnelProfile?, onDismiss: () -> Unit) {
         SettingsPage.VERSION -> VersionPanel(profile, onDismiss = { page = SettingsPage.HOME })
         SettingsPage.LOGS -> LogsPanel(onDismiss = { page = SettingsPage.HOME })
         SettingsPage.PARAMS -> ParamsPanel(profile, onDismiss = { page = SettingsPage.HOME })
+        SettingsPage.QUICK -> QuickActionsPanel(onDismiss = { page = SettingsPage.HOME })
         SettingsPage.APPEARANCE -> AppearancePanel(onDismiss = { page = SettingsPage.HOME })
         SettingsPage.ABOUT -> AboutPanel(onDismiss = { page = SettingsPage.HOME })
     }
@@ -2218,7 +2611,7 @@ private fun SettingsHome(
                 indication = null,
                 onClick = {},
             ),
-        color = Color(0xFF0B1230),
+        color = SettingsBg,
     ) {
         Column(
             modifier = Modifier
@@ -2236,7 +2629,7 @@ private fun SettingsHome(
                 )
                 Spacer(Modifier.weight(1f))
                 TextButton(onClick = onDismiss) {
-                    Text("关闭", color = Color(0xFF8FB8FF))
+                    Text("关闭", color = LinkText)
                 }
             }
             Spacer(Modifier.height(14.dp))
@@ -2259,8 +2652,14 @@ private fun SettingsHome(
             )
             Spacer(Modifier.height(12.dp))
             SettingsEntry(
+                title = "快捷操作",
+                subtitle = "快捷设置磁贴 / 开机自动连接",
+                onClick = { onOpen(SettingsPage.QUICK) },
+            )
+            Spacer(Modifier.height(12.dp))
+            SettingsEntry(
                 title = "外观",
-                subtitle = "深海翼（深色）",
+                subtitle = "深色 / 浅色 / 跟随系统",
                 onClick = { onOpen(SettingsPage.APPEARANCE) },
             )
             Spacer(Modifier.height(12.dp))
@@ -2278,6 +2677,7 @@ private fun SettingsEntry(
     title: String,
     subtitle: String,
     onClick: () -> Unit,
+    selected: Boolean = false,
 ) {
     val shape = RoundedCornerShape(18.dp)
     Box(
@@ -2308,9 +2708,9 @@ private fun SettingsEntry(
             }
             Spacer(Modifier.width(10.dp))
             Icon(
-                painter = painterResource(R.drawable.ic_chevron_right),
+                painter = painterResource(if (selected) R.drawable.ic_check else R.drawable.ic_chevron_right),
                 contentDescription = null,
-                tint = InkMuted,
+                tint = if (selected) Accent else InkMuted,
                 modifier = Modifier.size(20.dp),
             )
         }
@@ -2330,7 +2730,7 @@ private fun LogsPanel(onDismiss: () -> Unit) {
                 indication = null,
                 onClick = {},
             ),
-        color = Color(0xFF0B1230),
+        color = SettingsBg,
     ) {
         Column(
             modifier = Modifier
@@ -2352,7 +2752,7 @@ private fun LogsPanel(onDismiss: () -> Unit) {
                         ClipData.newPlainText("Tsubasa logs", lines.joinToString("\n"))
                     )
                 }) {
-                    Text("复制", color = Color(0xFF8FB8FF))
+                    Text("复制", color = LinkText)
                 }
                 TextButton(onClick = {
                     val share = Intent(Intent.ACTION_SEND).apply {
@@ -2367,7 +2767,7 @@ private fun LogsPanel(onDismiss: () -> Unit) {
                         )
                     }
                 }) {
-                    Text("分享", color = Color(0xFF8FB8FF))
+                    Text("分享", color = LinkText)
                 }
             }
             Spacer(Modifier.height(12.dp))
@@ -2377,7 +2777,7 @@ private fun LogsPanel(onDismiss: () -> Unit) {
                     .fillMaxWidth()
                     .weight(1f)
                     .clip(logShape)
-                    .background(Color(0xFF060B19))
+                    .background(LogBg)
                     .border(1.dp, CardBorder, logShape)
                     .verticalScroll(rememberScrollState())
                     .padding(16.dp),
@@ -2392,7 +2792,7 @@ private fun LogsPanel(onDismiss: () -> Unit) {
                     lines.forEach { line ->
                         Text(
                             text = line,
-                            color = Color(0xFFB9F6D8),
+                            color = LogText,
                             fontSize = 11.sp,
                             lineHeight = 19.sp,
                             fontFamily = FontFamily.Monospace,
@@ -2423,7 +2823,7 @@ private fun ParamsPanel(profile: TunnelProfile?, onDismiss: () -> Unit) {
                 indication = null,
                 onClick = {},
             ),
-        color = Color(0xFF0B1230),
+        color = SettingsBg,
     ) {
         Column(
             modifier = Modifier
@@ -2441,7 +2841,7 @@ private fun ParamsPanel(profile: TunnelProfile?, onDismiss: () -> Unit) {
                 )
                 Spacer(Modifier.weight(1f))
                 TextButton(onClick = onDismiss) {
-                    Text("返回", color = Color(0xFF8FB8FF))
+                    Text("返回", color = LinkText)
                 }
             }
             Spacer(Modifier.height(14.dp))
@@ -2456,6 +2856,7 @@ private fun ParamsPanel(profile: TunnelProfile?, onDismiss: () -> Unit) {
 
 @Composable
 private fun AppearancePanel(onDismiss: () -> Unit) {
+    val mode by AppSettings.themeMode.collectAsStateWithLifecycle()
     BackHandler(onBack = onDismiss)
     Surface(
         modifier = Modifier
@@ -2465,12 +2866,13 @@ private fun AppearancePanel(onDismiss: () -> Unit) {
                 indication = null,
                 onClick = {},
             ),
-        color = Color(0xFF0B1230),
+        color = SettingsBg,
     ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .windowInsetsPadding(WindowInsets.safeDrawing)
+                .verticalScroll(rememberScrollState())
                 .padding(20.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -2482,18 +2884,118 @@ private fun AppearancePanel(onDismiss: () -> Unit) {
                 )
                 Spacer(Modifier.weight(1f))
                 TextButton(onClick = onDismiss) {
-                    Text("返回", color = Color(0xFF8FB8FF))
+                    Text("返回", color = LinkText)
                 }
             }
             Spacer(Modifier.height(14.dp))
             SettingsEntry(
                 title = "深海翼（深色）",
                 subtitle = "与品牌 Logo 同源的深海军蓝主题",
-                onClick = {},
+                selected = mode == ThemeMode.DARK,
+                onClick = { AppSettings.setThemeMode(ThemeMode.DARK) },
             )
             Spacer(Modifier.height(10.dp))
+            SettingsEntry(
+                title = "浅色",
+                subtitle = "明亮背景，适合白天使用",
+                selected = mode == ThemeMode.LIGHT,
+                onClick = { AppSettings.setThemeMode(ThemeMode.LIGHT) },
+            )
+            Spacer(Modifier.height(10.dp))
+            SettingsEntry(
+                title = "跟随系统",
+                subtitle = "随手机深色模式自动切换",
+                selected = mode == ThemeMode.SYSTEM,
+                onClick = { AppSettings.setThemeMode(ThemeMode.SYSTEM) },
+            )
+            Spacer(Modifier.height(12.dp))
             Text(
-                text = "同一主题将覆盖主页、设置、日志和所有弹窗；跟随系统/浅色选项预留。",
+                text = "主题会立即生效并保存；主页、设置、日志和弹窗都会同步切换。",
+                color = InkMuted,
+                fontSize = 12.sp,
+                lineHeight = 18.sp,
+            )
+        }
+    }
+}
+
+@Composable
+private fun QuickActionsPanel(onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val autoConnect by AppSettings.autoConnectOnBoot.collectAsStateWithLifecycle()
+    BackHandler(onBack = onDismiss)
+    Surface(
+        modifier = Modifier
+            .fillMaxSize()
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = {},
+            ),
+        color = SettingsBg,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .windowInsetsPadding(WindowInsets.safeDrawing)
+                .verticalScroll(rememberScrollState())
+                .padding(20.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = "快捷操作",
+                    color = Ink,
+                    fontSize = 24.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+                Spacer(Modifier.weight(1f))
+                TextButton(onClick = onDismiss) {
+                    Text("返回", color = LinkText)
+                }
+            }
+            Spacer(Modifier.height(14.dp))
+            val shape = RoundedCornerShape(18.dp)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(shape)
+                    .background(CardSurface)
+                    .border(1.dp, CardBorder, shape)
+                    .padding(horizontal = 18.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("开机自动连接", color = Ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        "重启后自动连接当前线路；需要已授予 VPN 权限",
+                        color = InkMuted,
+                        fontSize = 12.sp,
+                        lineHeight = 17.sp,
+                    )
+                }
+                Spacer(Modifier.width(10.dp))
+                Switch(
+                    checked = autoConnect,
+                    onCheckedChange = { AppSettings.setAutoConnectOnBoot(it) },
+                )
+            }
+            Spacer(Modifier.height(12.dp))
+            SettingsEntry(
+                title = "快捷设置磁贴",
+                subtitle = "在系统快捷设置中添加 Tsubasa，一键连接或断开",
+                onClick = {
+                    runCatching {
+                        context.startActivity(
+                            Intent("android.settings.QUICK_SETTINGS")
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        )
+                    }
+                },
+            )
+            Spacer(Modifier.height(12.dp))
+            Text(
+                text = "连接通知会显示当前线路、延迟和实时下行速率。",
                 color = InkMuted,
                 fontSize = 12.sp,
                 lineHeight = 18.sp,
@@ -2513,7 +3015,7 @@ private fun AboutPanel(onDismiss: () -> Unit) {
                 indication = null,
                 onClick = {},
             ),
-        color = Color(0xFF0B1230),
+        color = SettingsBg,
     ) {
         Column(
             modifier = Modifier
@@ -2530,7 +3032,7 @@ private fun AboutPanel(onDismiss: () -> Unit) {
                 )
                 Spacer(Modifier.weight(1f))
                 TextButton(onClick = onDismiss) {
-                    Text("返回", color = Color(0xFF8FB8FF))
+                    Text("返回", color = LinkText)
                 }
             }
             Spacer(Modifier.height(14.dp))

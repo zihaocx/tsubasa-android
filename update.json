@@ -1,8 +1,8 @@
 {
-  "versionName": "1.0.12",
-  "versionCode": 31041,
+  "versionName": "1.0.13",
+  "versionCode": 31042,
   "coreVersion": "31034",
-  "apkUrl": "https://github.com/zihaocx/tsubasa-android/releases/download/v1.0.12/Tsubasa-1.0.12-arm64-release.apk",
-  "sha256": "441163ca6d0b6294b0eda39aa82649db9c4df7d9b0f37f8cab55e9c6b9bf9070",
-  "notes": "P0 稳定性：固定签名与自动构建、Wi-Fi/5G 切换自动重连、引擎异常重试、持久化日志与分享、Go panic 恢复、服务端核心 310.34 对齐。"
+  "apkUrl": "https://github.com/zihaocx/tsubasa-android/releases/download/v1.0.13/Tsubasa-1.0.13-arm64-release.apk",
+  "sha256": "9bce147d3e64c6a342a466bbe19d179879032c4044e7ffb03ac04142704c8a39",
+  "notes": "P1：IPv6 双栈开关、每条线路独立参数编辑、快捷设置磁贴/开机自动连接/通知实时统计、分应用搜索与批量选择、深色/浅色/跟随系统主题。"
 }

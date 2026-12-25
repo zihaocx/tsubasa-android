@@ -87,6 +87,9 @@ class TsubasaVpnService : VpnService() {
     private var networkCallbackRegisteredAt = 0L
     private var lastNetworkReconnectAt = 0L
     private var networkReconnectRunnable: Runnable? = null
+    private var statsRunnable: Runnable? = null
+    private var lastStatsBytes: Long? = null
+    private var lastStatsAt = 0L
 
     override fun onCreate() {
         super.onCreate()
@@ -137,6 +140,7 @@ class TsubasaVpnService : VpnService() {
 
     override fun onDestroy() {
         unregisterNetworkMonitor()
+        stopStatsUpdates()
         if (!stopping) {
             stopping = true
             activeProfileId = null
@@ -255,6 +259,7 @@ class TsubasaVpnService : VpnService() {
      * after the old worker has returned, because Engine.Start is process-wide.
      */
     private fun switchProfile(profileId: String) {
+        stopStatsUpdates()
         activeProfileId = profileId
         retryAttempts = 0
         if (activeSessionId == 0 && worker == null && connectingThread == null) {
@@ -350,6 +355,7 @@ class TsubasaVpnService : VpnService() {
                             VpnStatus.setConnected(profile.id)
                             VpnStatus.addLog("已连接 ${profile.name}")
                             updateNotification(getString(R.string.notification_connected, profile.name))
+                            startStatsUpdates()
                         }
                     }
                 }
@@ -504,7 +510,63 @@ class TsubasaVpnService : VpnService() {
             .build()
     }
 
+    private fun startStatsUpdates() {
+        stopStatsUpdates()
+        lastStatsBytes = null
+        lastStatsAt = 0L
+        val runnable = object : Runnable {
+            override fun run() {
+                if (stopping || VpnStatus.state.value !is VpnState.Connected) return
+                val raw = runCatching { Engine.stats() }.getOrNull()
+                if (!raw.isNullOrBlank()) {
+                    runCatching {
+                        val obj = JSONObject(raw)
+                        val latency = obj.optInt("latencyMs", 0)
+                        val down = obj.optLong("bytesDown", -1L)
+                        var rate: Long? = null
+                        if (down >= 0) {
+                            val now = SystemClock.elapsedRealtime()
+                            val previous = lastStatsBytes
+                            if (previous != null && now > lastStatsAt) {
+                                val seconds = (now - lastStatsAt) / 1000.0
+                                if (seconds > 0) {
+                                    rate = ((down - previous).coerceAtLeast(0) / seconds).toLong()
+                                }
+                            }
+                            lastStatsBytes = down
+                            lastStatsAt = now
+                        }
+                        val name = activeProfileId?.let { ProfileStore.find(it)?.name } ?: "Tsubasa"
+                        val detail = buildString {
+                            append(name)
+                            if (latency > 0) append(" · ${latency}ms")
+                            if (rate != null) append(" · ↓ ${formatRate(rate)}")
+                        }
+                        updateNotification(getString(R.string.notification_connected, detail))
+                    }
+                }
+                mainHandler.postDelayed(this, 2000)
+            }
+        }
+        statsRunnable = runnable
+        mainHandler.postDelayed(runnable, 2000)
+    }
+
+    private fun stopStatsUpdates() {
+        statsRunnable?.let { mainHandler.removeCallbacks(it) }
+        statsRunnable = null
+    }
+
+    private fun formatRate(bytesPerSecond: Long): String = when {
+        bytesPerSecond >= 1024L * 1024L ->
+            String.format(java.util.Locale.US, "%.1f MB/s", bytesPerSecond / 1024.0 / 1024.0)
+        bytesPerSecond >= 1024L ->
+            String.format(java.util.Locale.US, "%.0f KB/s", bytesPerSecond / 1024.0)
+        else -> "$bytesPerSecond B/s"
+    }
+
     private fun finishWithError(message: String) {
+        stopStatsUpdates()
         stopping = true
         activeProfileId = null
         activeSessionId = sessionIds.incrementAndGet()
@@ -516,6 +578,7 @@ class TsubasaVpnService : VpnService() {
 
     private fun finishEngine(session: Int, errorMessage: String?) {
         if (session != activeSessionId) return
+        stopStatsUpdates()
         activeSessionId = 0
         worker = null
         if (!stopping && errorMessage != null) {
@@ -554,6 +617,7 @@ class TsubasaVpnService : VpnService() {
 
     private fun disconnectNow() {
         if (stopping) return
+        stopStatsUpdates()
         stopping = true
         activeProfileId = null
         activeSessionId = sessionIds.incrementAndGet()

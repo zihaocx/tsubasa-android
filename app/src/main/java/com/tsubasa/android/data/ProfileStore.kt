@@ -50,6 +50,15 @@ object ProfileStore {
     }
 
     @Synchronized
+    fun update(profile: TunnelProfile): Boolean {
+        val current = profiles.value
+        if (current.none { it.id == profile.id }) return false
+        profiles.value = current.map { if (it.id == profile.id) profile else it }
+        persist()
+        return true
+    }
+
+    @Synchronized
     fun rename(id: String, newName: String): Boolean {
         val clean = newName.trim()
         if (clean.isEmpty() || clean.length > 80) return false

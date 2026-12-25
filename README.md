@@ -14,11 +14,11 @@
 
 ## 下载 APK
 
-- **当前版本：1.0.12（versionCode 31041）**
-- 仓库内直接下载：[Tsubasa-1.0.12-arm64-release.apk](Tsubasa-1.0.12-arm64-release.apk)
-- GitHub Release：[v1.0.12](https://github.com/zihaocx/tsubasa-android/releases/tag/v1.0.12)
+- **当前版本：1.0.13（versionCode 31042）**
+- 仓库内直接下载：[Tsubasa-1.0.13-arm64-release.apk](Tsubasa-1.0.13-arm64-release.apk)
+- GitHub Release：[v1.0.13](https://github.com/zihaocx/tsubasa-android/releases/tag/v1.0.13)
 - 平台：Android 8.0+，arm64-v8a
-- 签名：Release 构建，沿用既有安装证书（SHA-256 `d1473787e7377671928da503f7fa7464dda74e3fb0c3147098f41afd78873004`）；APK SHA-256：`441163ca6d0b6294b0eda39aa82649db9c4df7d9b0f37f8cab55e9c6b9bf9070`
+- 签名：Release 构建，沿用既有安装证书（SHA-256 `d1473787e7377671928da503f7fa7464dda74e3fb0c3147098f41afd78873004`）；APK SHA-256：`9bce147d3e64c6a342a466bbe19d179879032c4044e7ffb03ac04142704c8a39`
 
 
 ## 目录
@@ -125,6 +125,21 @@ curl -fsSL https://raw.githubusercontent.com/zihaocx/tsubasa-android/main/server
 ## 服务端核心
 
 VPS 安装脚本固定下载 tsubasa `310.34`，生成的 `tsubasa://` 链接会携带 `serverCore` 字段。设置 → 版本信息会显示服务端核心；旧链接没有该字段时显示“未知（旧链接）”，服务端与客户端核心不一致时会给出提示。
+
+## IPv6 与线路参数
+
+长按线路卡片进入“编辑参数”，可单独调整线路名称、路径数、FEC、HARQ、混淆、Wire/TUN MTU、DNS、keepalive、端口跳跃、PMTU、路径校准、乱序恢复和 IPv6。关闭“屏蔽 IPv6”后启用双栈；连接参数页会显示当前 IPv6 状态。修改已连接线路的参数后，重连生效。
+
+## 快捷操作
+
+- 系统快捷设置中可添加 Tsubasa 磁贴，一键连接/断开当前线路。
+- 设置 → 快捷操作可开启“开机自动连接”；需要已授予 VPN 权限。
+- 连接通知显示当前线路、延迟和实时下行速率。
+- 分应用代理支持搜索、全选、反选，以及按名称/最近更新排序。
+
+## 外观
+
+设置 → 外观支持“深海翼（深色）”“浅色”“跟随系统”，选择后立即生效并持久化；状态栏/导航栏图标会随主题切换。
 
 ## 构建
 
