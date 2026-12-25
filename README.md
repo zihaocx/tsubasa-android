@@ -14,11 +14,11 @@
 
 ## 下载 APK
 
-- **当前版本：1.0.11（versionCode 31040）**
-- 仓库内直接下载：[Tsubasa-1.0.11-arm64-debug.apk](Tsubasa-1.0.11-arm64-debug.apk)
-- GitHub Release：[v1.0.11](https://github.com/zihaocx/tsubasa-android/releases/tag/v1.0.11)
+- **当前版本：1.0.12（versionCode 31041）**
+- 仓库内直接下载：[Tsubasa-1.0.12-arm64-release.apk](Tsubasa-1.0.12-arm64-release.apk)
+- GitHub Release：[v1.0.12](https://github.com/zihaocx/tsubasa-android/releases/tag/v1.0.12)
 - 平台：Android 8.0+，arm64-v8a
-- 签名：Debug；SHA-256：`e9c9a8b00a2960851f6f5b7d0407ae1fef0c6246ac7b05a70c91439955ca0c0b`
+- 签名：Release 构建，沿用既有安装证书（SHA-256 `d1473787e7377671928da503f7fa7464dda74e3fb0c3147098f41afd78873004`）；APK SHA-256：`441163ca6d0b6294b0eda39aa82649db9c4df7d9b0f37f8cab55e9c6b9bf9070`
 
 
 ## 目录
@@ -71,7 +71,7 @@ curl -fsSL https://raw.githubusercontent.com/zihaocx/tsubasa-android/main/server
 
 脚本会：
 
-1. 下载固定版本 `tsubasa-310.29-linux-<arch>.tar.gz` 并用官方 `SHA256SUMS-310.29` 校验；
+1. 下载固定版本 `tsubasa-310.34-linux-<arch>.tar.gz` 并用官方 `SHA256SUMS-310.34` 校验；
 2. 安装 `/usr/local/bin/tsubasa-tun` 和 `/etc/tsubasa/tun.env`（600）；
 3. 写入 `/etc/systemd/system/tsubasa-tun.service`，使用 `-gateway`（自动配置 IP 转发/NAT）；
 4. 放行常见防火墙（ufw/firewalld）的 UDP 端口或端口跳跃范围，云安全组仍需手动放行；
@@ -93,7 +93,7 @@ curl -fsSL https://raw.githubusercontent.com/zihaocx/tsubasa-android/main/server
 
 ## App 使用
 
-1. 安装 `app/build/outputs/apk/debug/app-debug.apk`（或发给你的构建产物）；
+1. 安装 `dist/Tsubasa-<version>-arm64-release.apk`（或发给你的构建产物）；
 2. 打开 App，点右上角 `+` → 粘贴链接 → 导入；
 3. 选中线路，点圆形电源按钮；首次会弹出 Android VPN 授权；
 4. 点线路右侧的铅笔图标可以修改节点名称，保存后列表和主卡片立即更新；
@@ -114,17 +114,44 @@ curl -fsSL https://raw.githubusercontent.com/zihaocx/tsubasa-android/main/server
 
 右上角“设置”页面会显示 App 版本和当前内置的 tsubasa 核心版本，并可检查官方最新核心。客户端更新清单为仓库根目录的 `update.json`：发现新版客户端时，页面会下载对应 APK、校验 SHA-256 并调起 Android 系统安装器。核心和桥接代码仍需随 APK 构建后发布，更新是完整 App 更新。
 
+## 网络切换与自动重连
+
+服务监听 Wi-Fi/蜂窝物理网络变化，网络切换后去抖 1.5 秒并自动重连当前线路；引擎异常退出时最多自动重试 2 次。用户主动断开、切换线路或系统撤销 VPN 权限时不会触发自动重连。
+
+## 连接诊断
+
+连接日志带时间戳并持久化到应用私有目录，重启后仍可查看；日志页支持复制和系统分享。Go 引擎在启动、TCP 流请求和 gVisor 泵线程加入 panic 恢复，避免单个异常直接带崩进程。Java 崩溃仍由 CrashLog 记录并在主页提示。
+
+## 服务端核心
+
+VPS 安装脚本固定下载 tsubasa `310.34`，生成的 `tsubasa://` 链接会携带 `serverCore` 字段。设置 → 版本信息会显示服务端核心；旧链接没有该字段时显示“未知（旧链接）”，服务端与客户端核心不一致时会给出提示。
+
 ## 构建
 
-每次发布前先运行下面的脚本递增版本号（同时更新 `versionCode` 和语义化 `versionName`），并确保 GitHub Release tag 与 `versionName` 一致：
+每次发布前先递增版本号（同时更新 `versionCode` 和语义化 `versionName`），并确保 GitHub Release tag 与 `versionName` 一致。自动构建脚本会递增版本、构建签名 release APK、校验签名并生成 `dist/update.json`：
 
 ```bash
-python3 scripts/bump-version.py
+./scripts/build-release.sh --bump
+```
+
+如果只需要构建当前版本：
+
+```bash
+./scripts/build-release.sh
+```
+
+本地没有配置 `TSUBASA_KEYSTORE*` 时，release 构建会沿用当前安装证书，保证已有用户可覆盖升级。CI 或正式发布可通过环境变量注入固定 keystore：
+
+```bash
+export TSUBASA_KEYSTORE=/path/to/release.keystore
+export TSUBASA_KEYSTORE_PASSWORD=...
+export TSUBASA_KEY_ALIAS=...
+export TSUBASA_KEY_PASSWORD=...
 ```
 
 要求：Go 1.27.3、Android SDK（platform 37.1 / build-tools 37.0.0）、JDK 17、Gradle（wrapper 会下载）、NDK 30.x（仅重新生成 AAR 时需要）。
 
-仓库已带有构建好的 `app/libs/tsubasa-engine.aar`（仅 arm64-v8a）。直接构建 APK：
+仓库已带有构建好的 `app/libs/tsubasa-engine.aar`（仅 arm64-v8a）。直接构建调试 APK：
 
 ```bash
 export ANDROID_HOME=/path/to/android-sdk
@@ -144,7 +171,7 @@ gomobile bind -target=android/arm64 -androidapi=26 \
   -javapkg=com.tsubasa.android -o ../app/libs/tsubasa-engine.aar .
 ```
 
-也可以把 `ci/build.yml` 复制为 `.github/workflows/build.yml` 后使用 GitHub Actions 构建。
+也可以把 `ci/build.yml` 复制为 `.github/workflows/build.yml` 后使用 GitHub Actions 构建；需要在仓库 Secrets 配置 `TSUBASA_KEYSTORE_BASE64`、`TSUBASA_KEYSTORE_PASSWORD`、`TSUBASA_KEY_ALIAS`、`TSUBASA_KEY_PASSWORD`。
 
 ## 安全与行为说明
 
@@ -153,7 +180,7 @@ gomobile bind -target=android/arm64 -androidapi=26 \
 - TUN 同时创建 IPv4/IPv6 route；`BlockIPv6` 在客户端本地拒绝 IPv6，引导应用回退 IPv4，避免 IPv6 绕过隧道。
 - 第一版只支持 UDP transport。fake-TCP、QUIC look、二维码扫描、多客户端订阅会在后续版本完善。
 - 服务端启用 `-streams` 后，Android 客户端的 TCP 连接会经 gVisor 用户态栈转为 tsubasa streams，绕过 packet 模式下 TCP-over-TCP 的拥塞与重传问题；服务端未启用 `-streams` 时自动回退到 packet 模式。DNS/QUIC/UDP 与 ICMP 始终走 packet 模式。
-- 自签 Debug APK 和正式发行版签名不同；与其它包名/签名版本不能覆盖安装。
+- 当前 release 构建沿用既有安装证书以支持覆盖升级；更换签名证书后需要卸载重装。
 
 ## 许可证
 

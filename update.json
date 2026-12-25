@@ -1,8 +1,8 @@
 {
-  "versionName": "1.0.11",
-  "versionCode": 31040,
+  "versionName": "1.0.12",
+  "versionCode": 31041,
   "coreVersion": "31034",
-  "apkUrl": "https://github.com/zihaocx/tsubasa-android/releases/download/v1.0.11/Tsubasa-1.0.11-arm64-debug.apk",
-  "sha256": "e9c9a8b00a2960851f6f5b7d0407ae1fef0c6246ac7b05a70c91439955ca0c0b",
-  "notes": "深海翼主题调整：连接圆环放大到 168dp，环内文字同步放大。"
+  "apkUrl": "https://github.com/zihaocx/tsubasa-android/releases/download/v1.0.12/Tsubasa-1.0.12-arm64-release.apk",
+  "sha256": "441163ca6d0b6294b0eda39aa82649db9c4df7d9b0f37f8cab55e9c6b9bf9070",
+  "notes": "P0 稳定性：固定签名与自动构建、Wi-Fi/5G 切换自动重连、引擎异常重试、持久化日志与分享、Go panic 恢复、服务端核心 310.34 对齐。"
 }

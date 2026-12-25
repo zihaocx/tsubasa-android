@@ -14,6 +14,7 @@ import (
 	"log"
 	"net"
 	"net/netip"
+	"runtime/debug"
 	"strings"
 	"sync"
 	"syscall"
@@ -85,7 +86,15 @@ var (
 
 // Start opens the VpnService TUN descriptor and runs the tsubasa tunnel. It
 // blocks until the tunnel stops or fails. Call it from a background thread.
-func Start(configJSON string, tunFD int, protector Protector, events Events) error {
+func Start(configJSON string, tunFD int, protector Protector, events Events) (retErr error) {
+	defer func() {
+		if r := recover(); r != nil {
+			msg := fmt.Sprintf("engine panic: %v", r)
+			eventLog(events, msg+"\n"+string(debug.Stack()))
+			eventState(events, "error")
+			retErr = fmt.Errorf("%s", msg)
+		}
+	}()
 	dev, err := tun.OpenFD(tunFD)
 	if err != nil {
 		return fmt.Errorf("adopt TUN descriptor: %w", err)

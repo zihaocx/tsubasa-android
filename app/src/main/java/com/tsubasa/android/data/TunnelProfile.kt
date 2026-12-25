@@ -39,6 +39,7 @@ data class TunnelProfile(
     val reorder: Boolean,
     val keepaliveSeconds: Int,
     val hopSeconds: Int,
+    val serverCore: String = "",
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("v", 1)
@@ -66,6 +67,7 @@ data class TunnelProfile(
         put("reorder", reorder)
         put("keepaliveSeconds", keepaliveSeconds)
         put("hopSeconds", hopSeconds)
+        if (serverCore.isNotBlank()) put("serverCore", serverCore)
     }
 
     companion object {
@@ -103,6 +105,7 @@ data class TunnelProfile(
                 reorder = obj.optBoolean("reorder", true),
                 keepaliveSeconds = obj.optInt("keepaliveSeconds", 15),
                 hopSeconds = obj.optInt("hopSeconds", 0),
+                serverCore = obj.optString("serverCore", "").trim(),
             )
             profile.validate()
             return profile

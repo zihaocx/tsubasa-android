@@ -4,6 +4,17 @@ plugins {
 }
 
 val coreVersion = rootProject.file("third_party/tsubasa/tools/release/LAST").readText().trim()
+val releaseKeystore = System.getenv("TSUBASA_KEYSTORE")
+val releaseKeystorePassword = System.getenv("TSUBASA_KEYSTORE_PASSWORD")
+val releaseKeyAlias = System.getenv("TSUBASA_KEY_ALIAS")
+val releaseKeyPassword = System.getenv("TSUBASA_KEY_PASSWORD")
+val hasReleaseKey = !releaseKeystore.isNullOrBlank() &&
+    !releaseKeystorePassword.isNullOrBlank() &&
+    !releaseKeyAlias.isNullOrBlank() &&
+    !releaseKeyPassword.isNullOrBlank()
+if (!releaseKeystore.isNullOrBlank() && !hasReleaseKey) {
+    throw GradleException("TSUBASA_KEYSTORE is set but TSUBASA_KEYSTORE_PASSWORD/TSUBASA_KEY_ALIAS/TSUBASA_KEY_PASSWORD is missing")
+}
 
 android {
     namespace = "com.tsubasa.android"
@@ -17,8 +28,8 @@ android {
         applicationId = "com.tsubasa.android"
         minSdk = 26
         targetSdk = 37
-        versionCode = 31040
-        versionName = "1.0.11"
+        versionCode = 31041
+        versionName = "1.0.12"
         buildConfigField("String", "CORE_VERSION", "\"$coreVersion\"")
 
         ndk {
@@ -26,9 +37,28 @@ android {
         }
     }
 
+    signingConfigs {
+        if (hasReleaseKey) {
+            create("release") {
+                storeFile = file(releaseKeystore!!)
+                storePassword = releaseKeystorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
+            // With TSUBASA_KEYSTORE* supplied (CI or a release build), use that
+            // fixed key. Local builds without them fall back to the existing
+            // debug certificate so current installs can still update in place.
+            signingConfig = if (hasReleaseKey) {
+                signingConfigs.getByName("release")
+            } else {
+                signingConfigs.getByName("debug")
+            }
         }
     }
 

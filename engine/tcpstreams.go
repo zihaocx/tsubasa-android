@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"runtime/debug"
 	"strconv"
 	"sync"
 
@@ -156,6 +157,11 @@ func (r *tcpStreamRouter) inject(pkt []byte) {
 // the individual writes.
 func (r *tcpStreamRouter) pump() {
 	defer r.wg.Done()
+	defer func() {
+		if rec := recover(); rec != nil {
+			r.logf("TCP stack pump panic: %v\n%s", rec, debug.Stack())
+		}
+	}()
 	for {
 		pkb := r.ep.ReadContext(r.ctx)
 		if pkb == nil {
@@ -174,6 +180,11 @@ func (r *tcpStreamRouter) pump() {
 }
 
 func (r *tcpStreamRouter) onFlow(req *tcp.ForwarderRequest) {
+	defer func() {
+		if rec := recover(); rec != nil {
+			r.logf("TCP stream request panic: %v\n%s", rec, debug.Stack())
+		}
+	}()
 	select {
 	case r.flows <- struct{}{}:
 	default:

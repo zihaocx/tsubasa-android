@@ -1,8 +1,8 @@
-name: Build Android APK
+name: Build signed Android release
 
 on:
   push:
-  pull_request:
+    tags: ['v*']
   workflow_dispatch:
 
 jobs:
@@ -38,12 +38,22 @@ jobs:
           "$(go env GOPATH)/bin/gomobile" bind -target=android/arm64 -androidapi=26 \
             -javapkg=com.tsubasa.android -o ../app/libs/tsubasa-engine.aar .
 
-      - name: Assemble debug APK
+      - name: Decode fixed signing key
+        env:
+          TSUBASA_KEYSTORE_BASE64: ${{ secrets.TSUBASA_KEYSTORE_BASE64 }}
+        run: printf '%s' "$TSUBASA_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.keystore"
+
+      - name: Build signed release APK
+        env:
+          TSUBASA_KEYSTORE: ${{ runner.temp }}/release.keystore
+          TSUBASA_KEYSTORE_PASSWORD: ${{ secrets.TSUBASA_KEYSTORE_PASSWORD }}
+          TSUBASA_KEY_ALIAS: ${{ secrets.TSUBASA_KEY_ALIAS }}
+          TSUBASA_KEY_PASSWORD: ${{ secrets.TSUBASA_KEY_PASSWORD }}
         run: |
           export ANDROID_HOME="$ANDROID_SDK_ROOT"
-          ./gradlew :app:assembleDebug --no-daemon
+          ./gradlew :app:assembleRelease --no-daemon
 
       - uses: actions/upload-artifact@v4
         with:
-          name: tsubasa-android-debug
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: tsubasa-android-release
+          path: app/build/outputs/apk/release/*.apk

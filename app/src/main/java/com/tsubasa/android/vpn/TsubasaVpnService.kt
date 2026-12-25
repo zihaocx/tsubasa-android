@@ -7,10 +7,15 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.net.VpnService
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
@@ -28,6 +33,7 @@ import org.json.JSONObject
 import java.net.Inet4Address
 import java.net.Inet6Address
 import java.net.InetAddress
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
@@ -74,6 +80,13 @@ class TsubasaVpnService : VpnService() {
     private var connectingThread: Thread? = null
 
     private val mainHandler = Handler(Looper.getMainLooper())
+    @Volatile private var activeProfileId: String? = null
+    @Volatile private var retryAttempts = 0
+    private var networkCallback: ConnectivityManager.NetworkCallback? = null
+    private val trackedPhysicalNetworks = ConcurrentHashMap.newKeySet<Network>()
+    private var networkCallbackRegisteredAt = 0L
+    private var lastNetworkReconnectAt = 0L
+    private var networkReconnectRunnable: Runnable? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -86,6 +99,7 @@ class TsubasaVpnService : VpnService() {
             setShowBadge(false)
         }
         getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
+        registerNetworkMonitor()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -99,6 +113,7 @@ class TsubasaVpnService : VpnService() {
                 if (id.isNullOrBlank()) {
                     finishWithError("缺少线路 ID")
                 } else {
+                    retryAttempts = 0
                     connectProfile(id)
                 }
             }
@@ -121,8 +136,10 @@ class TsubasaVpnService : VpnService() {
     }
 
     override fun onDestroy() {
+        unregisterNetworkMonitor()
         if (!stopping) {
             stopping = true
+            activeProfileId = null
             activeSessionId = sessionIds.incrementAndGet()
             runCatching { Engine.stop() }
             VpnStatus.setDisconnected()
@@ -130,9 +147,67 @@ class TsubasaVpnService : VpnService() {
         super.onDestroy()
     }
 
+    private fun registerNetworkMonitor() {
+        val cm = getSystemService(ConnectivityManager::class.java) ?: return
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) {
+                val caps = cm.getNetworkCapabilities(network)
+                if (caps?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true) return
+                trackedPhysicalNetworks.add(network)
+                scheduleNetworkReconnect()
+            }
+
+            override fun onLost(network: Network) {
+                if (trackedPhysicalNetworks.remove(network)) {
+                    scheduleNetworkReconnect()
+                }
+            }
+        }
+        networkCallbackRegisteredAt = SystemClock.elapsedRealtime()
+        val request = NetworkRequest.Builder()
+            .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            .build()
+        runCatching {
+            cm.registerNetworkCallback(request, callback)
+            networkCallback = callback
+        }
+    }
+
+    private fun unregisterNetworkMonitor() {
+        networkCallback?.let { callback ->
+            runCatching {
+                getSystemService(ConnectivityManager::class.java)
+                    ?.unregisterNetworkCallback(callback)
+            }
+        }
+        networkCallback = null
+        networkReconnectRunnable?.let { mainHandler.removeCallbacks(it) }
+        networkReconnectRunnable = null
+    }
+
+    private fun scheduleNetworkReconnect() {
+        if (stopping || activeProfileId == null) return
+        if (VpnStatus.state.value !is VpnState.Connected) return
+        val now = SystemClock.elapsedRealtime()
+        if (now - networkCallbackRegisteredAt < 2500) return
+        if (now - lastNetworkReconnectAt < 3000) return
+        networkReconnectRunnable?.let { mainHandler.removeCallbacks(it) }
+        val runnable = Runnable {
+            if (stopping || activeProfileId == null) return@Runnable
+            if (VpnStatus.state.value !is VpnState.Connected) return@Runnable
+            val profileId = activeProfileId ?: return@Runnable
+            lastNetworkReconnectAt = SystemClock.elapsedRealtime()
+            VpnStatus.addLog("检测到网络切换，自动重连当前线路")
+            switchProfile(profileId)
+        }
+        networkReconnectRunnable = runnable
+        mainHandler.postDelayed(runnable, 1500)
+    }
+
     private fun connectProfile(profileId: String) {
         if (activeSessionId != 0 && !stopping) return
         stopping = false
+        activeProfileId = profileId
         val session = sessionIds.incrementAndGet()
         activeSessionId = session
         startConnectSession(profileId, session)
@@ -143,6 +218,7 @@ class TsubasaVpnService : VpnService() {
      * to activeSessionId; this is shared by normal connect and node switch.
      */
     private fun startConnectSession(profileId: String, session: Int) {
+        activeProfileId = profileId
         VpnStatus.setConnecting(profileId)
         // Must be called promptly after startForegroundService, even if the
         // profile lookup below fails.
@@ -179,6 +255,8 @@ class TsubasaVpnService : VpnService() {
      * after the old worker has returned, because Engine.Start is process-wide.
      */
     private fun switchProfile(profileId: String) {
+        activeProfileId = profileId
+        retryAttempts = 0
         if (activeSessionId == 0 && worker == null && connectingThread == null) {
             connectingThread = null
             stopping = false
@@ -266,6 +344,7 @@ class TsubasaVpnService : VpnService() {
             override fun onState(state: String) {
                 if (session != activeSessionId || stopping) return
                 if (state == "connected") {
+                    retryAttempts = 0
                     mainHandler.post {
                         if (session == activeSessionId && !stopping) {
                             VpnStatus.setConnected(profile.id)
@@ -427,6 +506,7 @@ class TsubasaVpnService : VpnService() {
 
     private fun finishWithError(message: String) {
         stopping = true
+        activeProfileId = null
         activeSessionId = sessionIds.incrementAndGet()
         VpnStatus.setError(message)
         runCatching { Engine.stop() }
@@ -436,8 +516,31 @@ class TsubasaVpnService : VpnService() {
 
     private fun finishEngine(session: Int, errorMessage: String?) {
         if (session != activeSessionId) return
-        activeSessionId = sessionIds.incrementAndGet()
+        activeSessionId = 0
         worker = null
+        if (!stopping && errorMessage != null) {
+            val retryingProfile = activeProfileId
+            if (retryingProfile != null && retryAttempts < 2) {
+                retryAttempts += 1
+                VpnStatus.setConnecting(retryingProfile)
+                VpnStatus.addLog("连接中断，准备第 ${retryAttempts} 次自动重连")
+                ProfileStore.find(retryingProfile)?.let { profile ->
+                    updateNotification(
+                        getString(R.string.notification_connecting, profile.name)
+                    )
+                }
+                mainHandler.postDelayed({
+                    if (!stopping &&
+                        activeProfileId == retryingProfile &&
+                        activeSessionId == 0
+                    ) {
+                        connectProfile(retryingProfile)
+                    }
+                }, 2000)
+                return
+            }
+        }
+        activeProfileId = null
         if (stopping) {
             VpnStatus.setDisconnected()
         } else if (errorMessage != null) {
@@ -452,6 +555,7 @@ class TsubasaVpnService : VpnService() {
     private fun disconnectNow() {
         if (stopping) return
         stopping = true
+        activeProfileId = null
         activeSessionId = sessionIds.incrementAndGet()
         connectingThread?.interrupt()
         runCatching { Engine.stop() }

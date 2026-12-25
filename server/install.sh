@@ -21,7 +21,7 @@
 # tsubasa://import/v1/<base64url> link for the Android app.
 set -euo pipefail
 
-VERSION="310.29"
+VERSION="310.34"
 PORT="15300"
 HOST=""
 NAME=""
@@ -446,9 +446,9 @@ make_link() {
         *:*) host_for_link="[$host_for_link]" ;;
     esac
     local server_json="${host_for_link}:${PORT}"
-    LINK=$(python3 - "$NAME" "$server_json" "$PASSWORD" "$FEC" "$OBFS" "$PATHS" "$WIRE_MTU" "$TUN_MTU" <<'PY'
+    LINK=$(python3 - "$NAME" "$server_json" "$PASSWORD" "$FEC" "$OBFS" "$PATHS" "$WIRE_MTU" "$TUN_MTU" "$VERSION" <<'PY'
 import base64, json, sys
-name, server, password, fec, obfs, paths, wire_mtu, tun_mtu = sys.argv[1:]
+name, server, password, fec, obfs, paths, wire_mtu, tun_mtu, server_core = sys.argv[1:]
 doc = {
     "v": 1,
     "name": name,
@@ -474,6 +474,7 @@ doc = {
     "reorder": True,
     "keepaliveSeconds": 15,
     "hopSeconds": 0,
+    "serverCore": server_core,
 }
 raw = json.dumps(doc, ensure_ascii=False, separators=(",", ":")).encode()
 payload = base64.urlsafe_b64encode(raw).decode().rstrip("=")

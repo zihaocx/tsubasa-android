@@ -1,5 +1,9 @@
 package com.tsubasa.android.vpn
 
+import android.content.Context
+import java.io.File
+import java.time.LocalTime
+import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 
@@ -14,6 +18,21 @@ sealed interface VpnState {
 object VpnStatus {
     val state = MutableStateFlow<VpnState>(VpnState.Disconnected)
     val logs = MutableStateFlow<List<String>>(emptyList())
+    private val timeFormatter = DateTimeFormatter.ofPattern("HH:mm:ss")
+    private var logFile: File? = null
+
+    @Synchronized
+    fun init(context: Context) {
+        if (logFile != null) return
+        val file = File(context.filesDir, "connection.log")
+        logFile = file
+        if (file.exists()) {
+            runCatching {
+                val previous = file.readLines().takeLast(60)
+                if (previous.isNotEmpty()) logs.value = previous
+            }
+        }
+    }
 
     fun setConnecting(profileId: String) {
         state.value = VpnState.Connecting(profileId)
@@ -27,8 +46,10 @@ object VpnStatus {
         state.value = VpnState.Disconnected
     }
 
+    @Synchronized
     fun clearLogs() {
         logs.value = emptyList()
+        runCatching { logFile?.writeText("") }
     }
 
     fun setError(message: String) {
@@ -36,11 +57,21 @@ object VpnStatus {
         addLog("错误：$message")
     }
 
+    @Synchronized
     fun addLog(line: String) {
-        val clean = line.trim().take(320)
+        val clean = line.replace('\n', ' ').replace('\r', ' ').trim().take(320)
         if (clean.isEmpty()) return
+        val stamped = "${LocalTime.now().format(timeFormatter)} $clean"
         logs.update { old ->
-            (old + clean).takeLast(60)
+            (old + stamped).takeLast(60)
+        }
+        val file = logFile ?: return
+        runCatching {
+            if (file.length() > 512L * 1024L) {
+                val keep = file.readLines().takeLast(300)
+                file.writeText(keep.joinToString("\n") + "\n")
+            }
+            file.appendText(stamped + "\n")
         }
     }
 }

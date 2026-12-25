@@ -1865,7 +1865,7 @@ private fun CrashBanner(summary: String, onClear: () -> Unit) {
 }
 
 @Composable
-private fun VersionPanel(onDismiss: () -> Unit) {
+private fun VersionPanel(profile: TunnelProfile?, onDismiss: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var checking by remember { mutableStateOf(false) }
@@ -2018,6 +2018,20 @@ private fun VersionPanel(onDismiss: () -> Unit) {
                         label = "核心版本",
                         value = "tsubasa ${BuildConfig.CORE_VERSION}",
                     )
+                    val serverCore = profile?.serverCore.orEmpty()
+                    SettingsInfoRow(
+                        label = "服务端核心",
+                        value = serverCore.ifBlank { "未知（旧链接）" },
+                    )
+                    if (serverCore.isNotBlank() && serverCore != BuildConfig.CORE_VERSION) {
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = "服务端与客户端核心不一致：服务端 $serverCore / 客户端 ${BuildConfig.CORE_VERSION}",
+                            color = Accent,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
                     SettingsInfoRow(
                         label = "官方最新核心",
                         value = when {
@@ -2182,7 +2196,7 @@ private fun SettingsPanel(profile: TunnelProfile?, onDismiss: () -> Unit) {
             onDismiss = onDismiss,
             onOpen = { page = it },
         )
-        SettingsPage.VERSION -> VersionPanel(onDismiss = { page = SettingsPage.HOME })
+        SettingsPage.VERSION -> VersionPanel(profile, onDismiss = { page = SettingsPage.HOME })
         SettingsPage.LOGS -> LogsPanel(onDismiss = { page = SettingsPage.HOME })
         SettingsPage.PARAMS -> ParamsPanel(profile, onDismiss = { page = SettingsPage.HOME })
         SettingsPage.APPEARANCE -> AppearancePanel(onDismiss = { page = SettingsPage.HOME })
@@ -2339,6 +2353,21 @@ private fun LogsPanel(onDismiss: () -> Unit) {
                     )
                 }) {
                     Text("复制", color = Color(0xFF8FB8FF))
+                }
+                TextButton(onClick = {
+                    val share = Intent(Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(Intent.EXTRA_SUBJECT, "Tsubasa 连接日志")
+                        putExtra(Intent.EXTRA_TEXT, lines.joinToString("\n"))
+                    }
+                    runCatching {
+                        context.startActivity(
+                            Intent.createChooser(share, "分享连接日志")
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        )
+                    }
+                }) {
+                    Text("分享", color = Color(0xFF8FB8FF))
                 }
             }
             Spacer(Modifier.height(12.dp))
