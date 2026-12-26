@@ -8,6 +8,7 @@
 #                        [--name NAME] [--paths 1..16] [--fec|--no-fec]
 #                        [--obfs|--no-obfs] [--password PW]
 #                        [--look quic --look-site HOST:PORT | --no-look]
+#                        [--multi | --no-multi]
 #                        [--new-password] [--wire-mtu 1452] [--tun-mtu 1380]
 #                        [--show-link] [--uninstall]
 #
@@ -22,7 +23,7 @@
 # tsubasa://import/v1/<base64url> link for the Android app.
 set -euo pipefail
 
-VERSION="310.34"
+VERSION="312.25"
 PORT="15300"
 HOST=""
 NAME=""
@@ -33,6 +34,7 @@ OBFS=1
 LOOK=""
 LOOK_SITE=""
 LOOK_EXPLICIT=0
+MULTI=0
 PATHS="4"
 PATHS_EXPLICIT=0
 HOP=0
@@ -110,6 +112,8 @@ parse_args() {
             --look) LOOK="${2:?--look 需要参数}"; LOOK_EXPLICIT=1; shift 2 ;;
             --look-site) LOOK_SITE="${2:?--look-site 需要参数}"; LOOK_EXPLICIT=1; shift 2 ;;
             --no-look) LOOK=""; LOOK_SITE=""; LOOK_EXPLICIT=1; shift ;;
+            --multi) MULTI=1; shift ;;
+            --no-multi) MULTI=0; shift ;;
             --new-password) NEW_PASSWORD=1; shift ;;
             --show-link) SHOW_LINK_ONLY=1; shift ;;
             --uninstall) UNINSTALL=1; shift ;;
@@ -410,10 +414,12 @@ write_config() {
     fi
     local flags="-mode server -listen :${listen} -tun-addr ${TUN_ADDR} -gateway -fec"
     [ "$FEC" -eq 0 ] && flags="${flags/ -fec/}"
-    [ "$OBFS" -eq 1 ] && flags="$flags -obfs"
-    if [ "$LOOK" = "quic" ]; then
-        flags="$flags -look quic -look-site ${LOOK_SITE}"
+    # 312.25+ detects obfs/look from what each client sends. The server needs
+    # neither -obfs nor -look; -look-site is only for stranger/probe fallback.
+    if [ "$LOOK" = "quic" ] && [ -n "$LOOK_SITE" ]; then
+        flags="$flags -look-site ${LOOK_SITE}"
     fi
+    [ "$MULTI" -eq 1 ] && flags="$flags -multi"
     # Server always offers streams; a packet-only Android client simply does
     # not negotiate them and keeps carrying TCP inside the tunnel.
     flags="$flags -streams"

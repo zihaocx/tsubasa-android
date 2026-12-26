@@ -4,7 +4,7 @@
 
 一个独立的 Android VPN 客户端，使用 [tsubasa](https://github.com/AFK-in-RL/tsubasa) 的 UDP FEC 隧道作为传输层；配套 VPS 一键脚本会安装服务端并生成 `tsubasa://` 链接，App 里粘贴或直接打开链接即可导入。
 
-当前为 **MVP**：非 root、UDP transport、FEC、混淆、全流量 VPN。服务端启用 `-streams` 时，Android 端用 gVisor 用户态 TCP 栈把 TCP 连接转成 tsubasa streams，UDP/ICMP 仍走 packet 模式；协议实现来自 vendored 的 tsubasa `v310.34`（wire protocol 2）。
+当前为 **MVP**：非 root、UDP transport、FEC、混淆、全流量 VPN。服务端启用 `-streams` 时，Android 端用 gVisor 用户态 TCP 栈把 TCP 连接转成 tsubasa streams，UDP/ICMP 仍走 packet 模式；协议实现来自 vendored 的 tsubasa `v312.25`（wire protocol 2）。
 
 ## 品牌资源
 
@@ -14,11 +14,11 @@
 
 ## 下载 APK
 
-- **当前版本：1.0.14（versionCode 31043）**
-- 仓库内直接下载：[Tsubasa-1.0.14-arm64-release.apk](Tsubasa-1.0.14-arm64-release.apk)
-- GitHub Release：[v1.0.14](https://github.com/zihaocx/tsubasa-android/releases/tag/v1.0.14)
+- **当前版本：1.0.15（versionCode 31044）**
+- 仓库内直接下载：[Tsubasa-1.0.15-arm64-release.apk](Tsubasa-1.0.15-arm64-release.apk)
+- GitHub Release：[v1.0.15](https://github.com/zihaocx/tsubasa-android/releases/tag/v1.0.15)
 - 平台：Android 8.0+，arm64-v8a
-- 签名：Release 构建，沿用既有安装证书（SHA-256 `d1473787e7377671928da503f7fa7464dda74e3fb0c3147098f41afd78873004`）；APK SHA-256：`d524f077059af473a5209715307abd0ac05cf94a8324705fbca3facfbb5ae23d`
+- 签名：Release 构建，沿用既有安装证书（SHA-256 `d1473787e7377671928da503f7fa7464dda74e3fb0c3147098f41afd78873004`）；APK SHA-256：`3d8c75472bdb2beccf03c0b05960da129dd1b1f559c1368530ed7a0b5fcfdbd3`
 
 
 ## 目录
@@ -71,7 +71,7 @@ curl -fsSL https://raw.githubusercontent.com/zihaocx/tsubasa-android/main/server
 
 脚本会：
 
-1. 下载固定版本 `tsubasa-310.34-linux-<arch>.tar.gz` 并用官方 `SHA256SUMS-310.34` 校验；
+1. 下载固定版本 `tsubasa-312.25-linux-<arch>.tar.gz` 并用官方 `SHA256SUMS-312.25` 校验；
 2. 安装 `/usr/local/bin/tsubasa-tun` 和 `/etc/tsubasa/tun.env`（600）；
 3. 写入 `/etc/systemd/system/tsubasa-tun.service`，使用 `-gateway`（自动配置 IP 转发/NAT）；
 4. 放行常见防火墙（ufw/firewalld）的 UDP 端口或端口跳跃范围，云安全组仍需手动放行；
@@ -124,7 +124,7 @@ curl -fsSL https://raw.githubusercontent.com/zihaocx/tsubasa-android/main/server
 
 ## 服务端核心
 
-VPS 安装脚本固定下载 tsubasa `310.34`，生成的 `tsubasa://` 链接会携带 `serverCore` 字段。设置 → 版本信息会显示服务端核心；旧链接没有该字段时显示“未知（旧链接）”，服务端与客户端核心不一致时会给出提示。
+VPS 安装脚本固定下载 tsubasa `312.25`，生成的 `tsubasa://` 链接会携带 `serverCore` 字段。设置 → 版本信息会显示服务端核心；旧链接没有该字段时显示“未知（旧链接）”，服务端与客户端核心不一致时会给出提示。
 
 ## IPv6 与线路参数
 
@@ -140,6 +140,10 @@ VPS 安装脚本固定下载 tsubasa `310.34`，生成的 `tsubasa://` 链接会
 ## 外观
 
 设置 → 外观支持“深海翼（深色）”“浅色”“跟随系统”，选择后立即生效并持久化；状态栏/导航栏图标会随主题切换。
+
+## 核心 312.25 升级
+
+App 内置核心与 VPS 脚本已同步到 tsubasa **312.25**。官方这一代保持 310 协议兼容，主要带来下载速度/多路径 streams/丢包恢复提升；需要客户端和服务端都升级才能获得完整性能收益。服务端脚本已适配新版：不再依赖服务端显式 `-obfs`/`-look`，并新增可选 `--multi`（多设备需各自使用不同的 `tunAddr`）。
 
 ## P2：QUIC 伪装、链路质量与省电
 
@@ -173,7 +177,7 @@ export TSUBASA_KEY_ALIAS=...
 export TSUBASA_KEY_PASSWORD=...
 ```
 
-要求：Go 1.27.3、Android SDK（platform 37.1 / build-tools 37.0.0）、JDK 17、Gradle（wrapper 会下载）、NDK 30.x（仅重新生成 AAR 时需要）。
+要求：Go 1.27.5、Android SDK（platform 37.1 / build-tools 37.0.0）、JDK 17、Gradle（wrapper 会下载）、NDK 30.x（仅重新生成 AAR 时需要）。
 
 仓库已带有构建好的 `app/libs/tsubasa-engine.aar`（仅 arm64-v8a）。直接构建调试 APK：
 

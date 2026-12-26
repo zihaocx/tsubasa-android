@@ -1,15 +1,15 @@
 module github.com/tsubasa-android/tsubasa-android/engine
 
-go 1.27.3
+go 1.27.5
 
 require (
 	github.com/AFK-in-RL/tsubasa v0.0.0
+	github.com/sagernet/gvisor v0.0.0-20250811.0-sing-box-mod.1
 	golang.org/x/mobile v0.0.0-20261210021432-8278c22f72ca
 )
 
 require (
 	github.com/google/btree v1.1.3 // indirect
-	github.com/sagernet/gvisor v0.0.0-20250811.0-sing-box-mod.1 // indirect
 	golang.org/x/crypto v0.61.0 // indirect
 	golang.org/x/mod v0.44.0 // indirect
 	golang.org/x/net v0.65.0 // indirect

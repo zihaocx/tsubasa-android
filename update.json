@@ -1,8 +1,8 @@
 {
-  "versionName": "1.0.14",
-  "versionCode": 31043,
-  "coreVersion": "31034",
-  "apkUrl": "https://github.com/zihaocx/tsubasa-android/releases/download/v1.0.14/Tsubasa-1.0.14-arm64-release.apk",
-  "sha256": "d524f077059af473a5209715307abd0ac05cf94a8324705fbca3facfbb5ae23d",
-  "notes": "P2：服务端/客户端 QUIC 伪装 look、链路质量与逐路径统计、端口跳跃范围展示、自适应重连和锁屏省电模式。"
+  "versionName": "1.0.15",
+  "versionCode": 31044,
+  "coreVersion": "312.25",
+  "apkUrl": "https://github.com/zihaocx/tsubasa-android/releases/download/v1.0.15/Tsubasa-1.0.15-arm64-release.apk",
+  "sha256": "3d8c75472bdb2beccf03c0b05960da129dd1b1f559c1368530ed7a0b5fcfdbd3",
+  "notes": "核心升级 tsubasa 312.25：下载/多路径 streams/丢包恢复性能提升；服务端脚本同步 312.25，支持新版自动伪装识别和可选 -multi。"
 }
