@@ -146,8 +146,8 @@ parse_args() {
         ''|quic) ;;
         *) die "look 只支持 quic 或留空" ;;
     esac
-    if [ "$LOOK" = "quic" ] && [ "$LOOK_EXPLICIT" -eq 1 ] && [ -z "$LOOK_SITE" ]; then
-        die "--look quic 需要同时指定 --look-site HOST:PORT"
+    if [ "$LOOK" = "quic" ] && [ -z "$LOOK_SITE" ]; then
+        LOOK_SITE="www.cloudflare.com:443"
     fi
 }
 
@@ -190,6 +190,7 @@ prompt_look() {
     if [ "$LOOK_EXPLICIT" -eq 1 ]; then
         if [ "$LOOK" = "quic" ]; then
             OBFS=0
+            [ -n "$LOOK_SITE" ] || LOOK_SITE="www.cloudflare.com:443"
             say "QUIC 伪装已启用，伪装站点：${LOOK_SITE}"
         fi
         return 0
@@ -533,7 +534,7 @@ doc = {
     "hopSeconds": 0,
     "serverCore": server_core,
     "look": look,
-    "lookName": look_site.rsplit(":", 1)[0] if look == "quic" else "",
+    "lookName": (look_site.rsplit(":", 1)[0] if look_site else "www.cloudflare.com") if look == "quic" else "",
     "serverPorts": int(hop_ports) if hop == "1" else 0,
 }
 raw = json.dumps(doc, ensure_ascii=False, separators=(",", ":")).encode()

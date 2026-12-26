@@ -86,6 +86,13 @@ data class TunnelProfile(
             } ?: listOf("1.1.1.1")
             val transport = obj.optString("transport", "udp")
             require(transport == "udp") { "Android 客户端第一版仅支持 UDP transport" }
+            val look = obj.optString("look", "").trim()
+            var lookName = obj.optString("lookName", "").trim()
+            if (look == "quic" && lookName.isBlank()) {
+                // Older server link generators wrote look=quic without lookName.
+                // Importing should still work; the user can edit this in profile settings.
+                lookName = "www.cloudflare.com"
+            }
             val profile = TunnelProfile(
                 id = obj.optString("id").ifBlank { UUID.randomUUID().toString() },
                 name = obj.optString("name", "Tsubasa").ifBlank { "Tsubasa" },
@@ -112,8 +119,8 @@ data class TunnelProfile(
                 keepaliveSeconds = obj.optInt("keepaliveSeconds", 15),
                 hopSeconds = obj.optInt("hopSeconds", 0),
                 serverCore = obj.optString("serverCore", "").trim(),
-                look = obj.optString("look", "").trim(),
-                lookName = obj.optString("lookName", "").trim(),
+                look = look,
+                lookName = lookName,
                 serverPorts = obj.optInt("serverPorts", 0),
             )
             profile.validate()

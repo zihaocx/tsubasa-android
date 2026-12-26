@@ -1,8 +1,8 @@
 {
-  "versionName": "1.0.15",
-  "versionCode": 31044,
+  "versionName": "1.0.16",
+  "versionCode": 31045,
   "coreVersion": "312.25",
-  "apkUrl": "https://github.com/zihaocx/tsubasa-android/releases/download/v1.0.15/Tsubasa-1.0.15-arm64-release.apk",
-  "sha256": "3d8c75472bdb2beccf03c0b05960da129dd1b1f559c1368530ed7a0b5fcfdbd3",
-  "notes": "核心升级 tsubasa 312.25：下载/多路径 streams/丢包恢复性能提升；服务端脚本同步 312.25，支持新版自动伪装识别和可选 -multi。"
+  "apkUrl": "https://github.com/zihaocx/tsubasa-android/releases/download/v1.0.16/Tsubasa-1.0.16-arm64-release.apk",
+  "sha256": "4cff9e753d7db36010b89a77e59d70c358d4a842f101607a0d8db8ed0613b3c0",
+  "notes": "修复 QUIC look 链接缺少 lookName 导致导入失败；客户端自动使用默认域名，服务端脚本自动补全 look 站点。"
 }

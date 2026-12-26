@@ -14,11 +14,11 @@
 
 ## 下载 APK
 
-- **当前版本：1.0.15（versionCode 31044）**
-- 仓库内直接下载：[Tsubasa-1.0.15-arm64-release.apk](Tsubasa-1.0.15-arm64-release.apk)
-- GitHub Release：[v1.0.15](https://github.com/zihaocx/tsubasa-android/releases/tag/v1.0.15)
+- **当前版本：1.0.16（versionCode 31045）**
+- 仓库内直接下载：[Tsubasa-1.0.16-arm64-release.apk](Tsubasa-1.0.16-arm64-release.apk)
+- GitHub Release：[v1.0.16](https://github.com/zihaocx/tsubasa-android/releases/tag/v1.0.16)
 - 平台：Android 8.0+，arm64-v8a
-- 签名：Release 构建，沿用既有安装证书（SHA-256 `d1473787e7377671928da503f7fa7464dda74e3fb0c3147098f41afd78873004`）；APK SHA-256：`3d8c75472bdb2beccf03c0b05960da129dd1b1f559c1368530ed7a0b5fcfdbd3`
+- 签名：Release 构建，沿用既有安装证书（SHA-256 `d1473787e7377671928da503f7fa7464dda74e3fb0c3147098f41afd78873004`）；APK SHA-256：`4cff9e753d7db36010b89a77e59d70c358d4a842f101607a0d8db8ed0613b3c0`
 
 
 ## 目录
@@ -147,7 +147,7 @@ App 内置核心与 VPS 脚本已同步到 tsubasa **312.25**。官方这一代�
 
 ## P2：QUIC 伪装、链路质量与省电
 
-- **QUIC look**：VPS 脚本支持 `--look quic --look-site HOST:PORT`，交互安装也会询问；服务端以 `-look quic -look-site` 启动，节点链接携带 `look` 和 `lookName`。App 线路编辑里可开启 QUIC 伪装并填写 look 域名。QUIC 伪装与混淆互斥。
+- **QUIC look**：VPS 脚本支持 `--look quic --look-site HOST:PORT`，交互安装也会询问；服务端以 `-look quic -look-site` 启动，节点链接携带 `look` 和 `lookName`。App 线路编辑里可开启 QUIC 伪装并填写 look 域名；旧链接缺少 lookName 时客户端会使用 `www.cloudflare.com` 作为默认值，服务端脚本也会自动补全。QUIC 伪装与混淆互斥。
 - **非 root 限制**：Android 客户端只支持 UDP transport 上的 QUIC look。fake-TCP/TLS look 需要 raw socket/streams，当前非 root Android 客户端不启用。
 - **链路质量**：服务统一每 2 秒采样一次引擎统计，主页、通知和设置 → 连接参数共享结果。连接参数页显示当前/最小 RTT、丢包率、活跃路径、实时下行、带宽估算、累计流量、安全握手和逐路径明细。
 - **端口跳跃**：链接新增 `serverPorts`，连接参数显示服务端连续端口范围。
