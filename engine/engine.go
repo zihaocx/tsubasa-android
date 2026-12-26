@@ -325,6 +325,18 @@ func Stats() string {
 			RateBps:     int64(p.Rate),
 		})
 	}
+	var jitterSum time.Duration
+	var jitterCount int
+	for _, p := range statsPaths {
+		if p.RTTVar > 0 {
+			jitterSum += p.RTTVar
+			jitterCount++
+		}
+	}
+	jitter := time.Duration(0)
+	if jitterCount > 0 {
+		jitter = jitterSum / time.Duration(jitterCount)
+	}
 	out, err := json.Marshal(struct {
 		LatencyMs   int64      `json:"latencyMs"`
 		MinRttMs    int64      `json:"minRttMs"`
@@ -338,6 +350,9 @@ func Stats() string {
 		BytesUp     uint64     `json:"bytesUp"`
 		Delivered   uint64     `json:"delivered"`
 		Recovered   uint64     `json:"recovered"`
+		Sent        uint64     `json:"sent"`
+		MaxWire     int        `json:"maxWire"`
+		JitterMs    int64      `json:"jitterMs"`
 		Paths       []pathStat `json:"paths"`
 	}{
 		LatencyMs:   latency.Milliseconds(),
@@ -352,6 +367,9 @@ func Stats() string {
 		BytesUp:     st.BytesUp,
 		Delivered:   st.Delivered,
 		Recovered:   st.Recovered,
+		Sent:        st.Sent,
+		MaxWire:     st.MaxWire,
+		JitterMs:    jitter.Milliseconds(),
 		Paths:       paths,
 	})
 	if err != nil {

@@ -24,8 +24,12 @@ data class EngineStats(
     val bytesUp: Long? = null,
     val delivered: Long? = null,
     val recovered: Long? = null,
+    val sent: Long? = null,
+    val maxWire: Int? = null,
+    val jitterMs: Int? = null,
     val paths: List<EnginePathStat> = emptyList(),
     val downRateBps: Long? = null,
+    val upRateBps: Long? = null,
 ) {
     companion object {
         fun fromJson(raw: String): EngineStats? = runCatching {
@@ -56,6 +60,9 @@ data class EngineStats(
                 bytesUp = obj.optLong("bytesUp", -1L).takeIf { it >= 0 },
                 delivered = obj.optLong("delivered", -1L).takeIf { it >= 0 },
                 recovered = obj.optLong("recovered", -1L).takeIf { it >= 0 },
+                sent = obj.optLong("sent", -1L).takeIf { it >= 0 },
+                maxWire = obj.optInt("maxWire", -1).takeIf { it > 0 },
+                jitterMs = obj.optInt("jitterMs", -1).takeIf { it >= 0 },
                 paths = paths,
             )
         }.getOrNull()

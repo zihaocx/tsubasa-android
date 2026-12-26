@@ -79,6 +79,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -93,6 +94,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
@@ -127,6 +129,7 @@ import com.tsubasa.android.data.TunnelProfile
 import com.tsubasa.android.update.AppUpdateInfo
 import com.tsubasa.android.update.OfficialCoreRelease
 import com.tsubasa.android.update.UpdateChecker
+import com.tsubasa.android.vpn.EnginePathStat
 import com.tsubasa.android.vpn.EngineStats
 import com.tsubasa.android.vpn.TsubasaVpnService
 import com.tsubasa.android.vpn.VpnState
@@ -373,6 +376,7 @@ fun AppScreen() {
     val scope = rememberCoroutineScope()
     var showImport by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
+    var showRun by remember { mutableStateOf(true) }
     var importSeed by remember { mutableStateOf("") }
     var renameTarget by remember { mutableStateOf<TunnelProfile?>(null) }
     var editTarget by remember { mutableStateOf<TunnelProfile?>(null) }
@@ -406,6 +410,14 @@ fun AppScreen() {
         } else {
             VpnStatus.setConnecting(profile.id)
             TsubasaVpnService.connect(context, profile.id)
+        }
+    }
+
+    fun toggleConnection() {
+        when (vpnState) {
+            is VpnState.Connected, is VpnState.Connecting ->
+                TsubasaVpnService.disconnect(context)
+            else -> selected?.let { connect(it) }
         }
     }
 
@@ -471,13 +483,7 @@ fun AppScreen() {
                             state = vpnState,
                             logs = logs,
                             liveLatencyMs = stats?.latencyMs,
-                            onPower = {
-                                when (vpnState) {
-                                    is VpnState.Connected, is VpnState.Connecting ->
-                                        TsubasaVpnService.disconnect(context)
-                                    else -> connect(selected)
-                                }
-                            }
+                            onPower = { toggleConnection() }
                         )
                     } else {
                         EmptyHero(
@@ -558,6 +564,34 @@ fun AppScreen() {
                     }
                 }
             }
+            AppBottomNav(
+                selected = 1,
+                onRun = { showRun = true },
+                onNodes = {},
+                onSettings = { showSettings = true },
+            )
+        }
+
+        if (showRun) {
+            RunDashboard(
+                profile = selected,
+                state = vpnState,
+                stats = stats,
+                onPower = {
+                    if (selected == null) {
+                        importSeed = ""
+                        showImport = true
+                    } else {
+                        toggleConnection()
+                    }
+                },
+                onImport = {
+                    importSeed = ""
+                    showImport = true
+                },
+                onNodes = { showRun = false },
+                onSettings = { showSettings = true },
+            )
         }
 
         SnackbarHost(
@@ -697,6 +731,509 @@ private fun Modifier.backdrop(): Modifier {
         center = Offset(size.width * 0.08f, size.height * 0.78f),
     )
     }
+}
+
+@Composable
+private fun RunDashboard(
+    profile: TunnelProfile?,
+    state: VpnState,
+    stats: EngineStats?,
+    onPower: () -> Unit,
+    onImport: () -> Unit,
+    onNodes: () -> Unit,
+    onSettings: () -> Unit,
+) {
+    val connected = state is VpnState.Connected
+    val connecting = state is VpnState.Connecting
+    val history = remember { mutableStateListOf<Float>() }
+    var connectedSince by remember { mutableStateOf<Long?>(null) }
+    var nowMs by remember { mutableStateOf(System.currentTimeMillis()) }
+
+    LaunchedEffect(stats) {
+        if (stats == null) return@LaunchedEffect
+        history.add(((stats.downRateBps ?: 0L).coerceAtLeast(0L)).toFloat())
+        while (history.size > 48) history.removeAt(0)
+    }
+    LaunchedEffect(connected) {
+        if (!connected) {
+            connectedSince = null
+            history.clear()
+            return@LaunchedEffect
+        }
+        connectedSince = System.currentTimeMillis()
+        while (true) {
+            nowMs = System.currentTimeMillis()
+            delay(1000)
+        }
+    }
+
+    val statusText = when (state) {
+        is VpnState.Connected -> "已连接"
+        is VpnState.Connecting -> "连接中"
+        is VpnState.Error -> "连接失败"
+        else -> "未连接"
+    }
+    val appLoss = applicationLossPercent(stats)
+    val fecPct = fecRecoveredPercent(stats)
+    val score = linkScore(stats, appLoss)
+    val jitter = stats?.jitterMs
+    val duration = connectedSince?.let { formatDuration(nowMs - it) } ?: "—"
+    val interaction = remember { MutableInteractionSource() }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .backdrop()
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                onClick = {},
+            ),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .windowInsetsPadding(WindowInsets.safeDrawing),
+        ) {
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 14.dp, bottom = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Tsubasa",
+                            color = Ink,
+                            fontSize = 30.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = (-0.4).sp,
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = profile?.name ?: "未选择节点",
+                            color = InkMuted,
+                            fontSize = 12.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Column(horizontalAlignment = Alignment.End) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(
+                                Modifier
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        when {
+                                            connected -> Positive
+                                            connecting -> AccentCyan
+                                            state is VpnState.Error -> Danger
+                                            else -> InkMuted
+                                        }
+                                    )
+                            )
+                            Spacer(Modifier.width(5.dp))
+                            Text(statusText, color = InkSecondary, fontSize = 11.sp)
+                        }
+                        Spacer(Modifier.height(5.dp))
+                        Box(
+                            modifier = Modifier
+                                .size(42.dp)
+                                .clip(CircleShape)
+                                .background(if (connected) Positive else SoftSurface)
+                                .border(1.dp, if (connected) Positive else CardBorder, CircleShape)
+                                .clickable(role = Role.Button, onClick = onPower),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                painter = painterResource(if (profile == null) R.drawable.ic_add else R.drawable.ic_power),
+                                contentDescription = if (connected) "断开" else "连接",
+                                tint = if (connected) Color.White else Ink,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                    }
+                }
+
+                if (profile == null) {
+                    TelemetryCard {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 18.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Text("还没有节点", color = Ink, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                            Spacer(Modifier.height(6.dp))
+                            Text("导入 tsubasa:// 链接后显示实时遥测", color = InkMuted, fontSize = 12.sp)
+                            Spacer(Modifier.height(14.dp))
+                            Button(onClick = onImport, shape = RoundedCornerShape(99.dp)) {
+                                Text("导入链接")
+                            }
+                        }
+                    }
+                } else {
+                    TelemetryCard {
+                        Column(Modifier.padding(16.dp)) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                HealthMetric(
+                                    label = "公网丢包",
+                                    value = formatPercent(stats?.lossPercent),
+                                    caption = "下行恢复前",
+                                    modifier = Modifier.weight(1f),
+                                    tint = if ((stats?.lossPercent ?: 0.0) > 1.0) Danger else Ink,
+                                )
+                                HealthMetric(
+                                    label = "FEC 补回",
+                                    value = formatPercent(fecPct),
+                                    caption = "${stats?.recovered ?: 0} 包",
+                                    modifier = Modifier.weight(1f),
+                                    tint = Positive,
+                                )
+                                HealthMetric(
+                                    label = "应用层丢包",
+                                    value = formatPercent(appLoss),
+                                    caption = "目标 ≤ 0.1%",
+                                    modifier = Modifier.weight(1f),
+                                    tint = if ((appLoss ?: 0.0) > 0.1) Danger else Positive,
+                                )
+                            }
+                            Spacer(Modifier.height(14.dp))
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                val grade = score?.let(::scoreGrade) ?: "—"
+                                Box(
+                                    modifier = Modifier
+                                        .size(38.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(if ((score ?: 0) >= 80) Positive.copy(alpha = 0.18f) else Accent.copy(alpha = 0.18f)),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(grade, color = if ((score ?: 0) >= 80) Positive else Accent, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                                }
+                                Spacer(Modifier.width(8.dp))
+                                Text("${score ?: "—"} 分", color = Ink, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+                                Spacer(Modifier.weight(1f))
+                                Text(
+                                    text = "链路健康 · 抖动 ${jitter?.let { "+${it} ms" } ?: "—"}",
+                                    color = InkMuted,
+                                    fontSize = 10.sp,
+                                )
+                            }
+                        }
+                    }
+
+                    Spacer(Modifier.height(12.dp))
+                    TelemetryCard {
+                        Column(Modifier.padding(16.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text("实时速率", color = Ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                                Spacer(Modifier.weight(1f))
+                                Text(
+                                    text = "↓ ${formatRate(stats?.downRateBps ?: 0L)}   ↑ ${formatRate(stats?.upRateBps ?: 0L)}",
+                                    color = Positive,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
+                            Spacer(Modifier.height(4.dp))
+                            RateChart(history)
+                        }
+                    }
+
+                    Spacer(Modifier.height(12.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        ValueCard(
+                            label = "当前延迟",
+                            value = stats?.latencyMs?.let { "$it ms" } ?: "—",
+                            caption = "最低 ${stats?.minRttMs?.let { "$it ms" } ?: "—"}",
+                            modifier = Modifier.weight(1f),
+                        )
+                        ValueCard(
+                            label = "传输通道",
+                            value = "UDP",
+                            caption = "PMTU ${stats?.maxWire?.let { "$it B" } ?: "—"}",
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        ValueCard(
+                            label = "累计下行",
+                            value = formatBytes(stats?.bytesDown ?: 0L),
+                            caption = "交付 ${stats?.delivered ?: 0} 包",
+                            modifier = Modifier.weight(1f),
+                        )
+                        ValueCard(
+                            label = "累计上行",
+                            value = formatBytes(stats?.bytesUp ?: 0L),
+                            caption = "运行 $duration",
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+
+                    Spacer(Modifier.height(12.dp))
+                    TelemetryCard {
+                        Column(Modifier.padding(16.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text("多路径轨道", color = Ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                                Spacer(Modifier.weight(1f))
+                                Text(
+                                    "${stats?.activePaths ?: 0}/${stats?.totalPaths ?: 0} 条活跃",
+                                    color = InkMuted,
+                                    fontSize = 11.sp,
+                                )
+                            }
+                            Spacer(Modifier.height(8.dp))
+                            val paths = stats?.paths.orEmpty()
+                            if (paths.isEmpty()) {
+                                Text("连接后显示路径遥测", color = InkMuted, fontSize = 12.sp)
+                            } else {
+                                paths.forEach { path -> PathTrackRow(path) }
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(20.dp))
+                }
+            }
+            AppBottomNav(
+                selected = 0,
+                onRun = {},
+                onNodes = onNodes,
+                onSettings = onSettings,
+            )
+        }
+    }
+}
+
+@Composable
+private fun TelemetryCard(
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    val shape = RoundedCornerShape(26.dp)
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(CardSurface)
+            .border(1.dp, CardBorder, shape),
+    ) {
+        content()
+    }
+}
+
+@Composable
+private fun HealthMetric(
+    label: String,
+    value: String,
+    caption: String,
+    modifier: Modifier = Modifier,
+    tint: Color = Ink,
+) {
+    Column(modifier) {
+        Text(label, color = InkMuted, fontSize = 10.sp)
+        Spacer(Modifier.height(4.dp))
+        Text(value, color = tint, fontSize = 21.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(2.dp))
+        Text(caption, color = InkMuted, fontSize = 9.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+@Composable
+private fun ValueCard(
+    label: String,
+    value: String,
+    caption: String,
+    modifier: Modifier = Modifier,
+) {
+    TelemetryCard(modifier) {
+        Column(Modifier.padding(16.dp)) {
+            Text(label, color = InkMuted, fontSize = 11.sp)
+            Spacer(Modifier.height(6.dp))
+            Text(value, color = Ink, fontSize = 22.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+            Spacer(Modifier.height(4.dp))
+            Text(caption, color = InkMuted, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+@Composable
+private fun RateChart(values: List<Float>) {
+    val lineColor = Positive
+    val gridColor = CardBorder
+    Canvas(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(92.dp),
+    ) {
+        val width = size.width
+        val height = size.height
+        for (i in 1..3) {
+            drawLine(
+                color = gridColor,
+                start = Offset(0f, height * i / 4f),
+                end = Offset(width, height * i / 4f),
+                strokeWidth = 1.dp.toPx(),
+            )
+        }
+        if (values.size < 2) return@Canvas
+        val maxValue = values.maxOrNull()?.coerceAtLeast(1f) ?: 1f
+        val path = Path()
+        values.forEachIndexed { index, value ->
+            val x = width * index / (values.size - 1).toFloat()
+            val y = height * (1f - (value / maxValue).coerceIn(0f, 1f))
+            if (index == 0) path.moveTo(x, y) else path.lineTo(x, y)
+        }
+        drawPath(
+            path = path,
+            color = lineColor,
+            style = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round),
+        )
+    }
+}
+
+@Composable
+private fun PathTrackRow(path: EnginePathStat) {
+    val loss = path.lossPercent ?: 0.0
+    val quality = (1f - (loss / 100.0)).toFloat().coerceIn(0f, 1f)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier
+                .size(6.dp)
+                .clip(CircleShape)
+                .background(if (path.active) Positive else InkMuted)
+        )
+        Spacer(Modifier.width(6.dp))
+        Text(
+            text = "轨道 ${path.id + 1}",
+            color = Ink,
+            fontSize = 12.sp,
+            modifier = Modifier.width(48.dp),
+        )
+        Text(
+            text = if (path.active) "活跃" else "备用",
+            color = if (path.active) Positive else InkMuted,
+            fontSize = 10.sp,
+            modifier = Modifier.width(30.dp),
+        )
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .height(5.dp)
+                .clip(RoundedCornerShape(99.dp))
+                .background(SoftSurface),
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(quality)
+                    .height(5.dp)
+                    .background(if (path.active) Positive else InkMuted),
+            )
+        }
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text = path.minRttMs?.let { "$it ms" } ?: "—",
+            color = InkSecondary,
+            fontSize = 10.sp,
+            modifier = Modifier.width(48.dp),
+        )
+        Text(
+            text = String.format(java.util.Locale.US, "%.1f%%", loss),
+            color = InkMuted,
+            fontSize = 10.sp,
+            modifier = Modifier.width(42.dp),
+        )
+    }
+}
+
+@Composable
+private fun AppBottomNav(
+    selected: Int,
+    onRun: () -> Unit,
+    onNodes: () -> Unit,
+    onSettings: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 4.dp, bottom = 4.dp),
+        horizontalArrangement = Arrangement.SpaceEvenly,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        NavItem("运行", R.drawable.ic_power, selected == 0, onRun)
+        NavItem("节点", R.drawable.ic_shield, selected == 1, onNodes)
+        NavItem("设置", R.drawable.ic_settings, selected == 2, onSettings)
+    }
+}
+
+@Composable
+private fun NavItem(label: String, icon: Int, selected: Boolean, onClick: () -> Unit) {
+    Column(
+        modifier = Modifier
+            .clip(RoundedCornerShape(18.dp))
+            .background(if (selected) SoftAccent else Color.Transparent)
+            .clickable(role = Role.Tab, onClick = onClick)
+            .padding(horizontal = 18.dp, vertical = 7.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Icon(
+            painter = painterResource(icon),
+            contentDescription = label,
+            tint = if (selected) Accent else InkMuted,
+            modifier = Modifier.size(20.dp),
+        )
+        Spacer(Modifier.height(2.dp))
+        Text(label, color = if (selected) Ink else InkMuted, fontSize = 10.sp)
+    }
+}
+
+private fun applicationLossPercent(stats: EngineStats?): Double? {
+    val sent = stats?.sent ?: return null
+    val delivered = stats.delivered ?: return null
+    if (sent <= 0L) return null
+    return ((sent - delivered).coerceAtLeast(0L).toDouble() / sent * 100.0)
+}
+
+private fun fecRecoveredPercent(stats: EngineStats?): Double? {
+    val sent = stats?.sent ?: return null
+    val delivered = stats.delivered ?: return null
+    val recovered = stats.recovered ?: return null
+    val lostBefore = sent - delivered + recovered
+    if (lostBefore <= 0L) return null
+    return (recovered.toDouble() / lostBefore * 100.0).coerceIn(0.0, 100.0)
+}
+
+private fun linkScore(stats: EngineStats?, appLoss: Double?): Int? {
+    if (stats == null) return null
+    val loss = appLoss ?: stats.lossPercent ?: return null
+    val jitter = stats.jitterMs ?: 0
+    return (100.0 - loss * 2.0 - jitter * 0.28).roundToInt().coerceIn(0, 100)
+}
+
+private fun scoreGrade(score: Int): String = when {
+    score >= 90 -> "A"
+    score >= 80 -> "B"
+    score >= 70 -> "C"
+    else -> "D"
+}
+
+private fun formatPercent(value: Double?): String = if (value == null) {
+    "—"
+} else {
+    String.format(java.util.Locale.US, "%.2f%%", value)
 }
 
 @Composable

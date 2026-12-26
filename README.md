@@ -14,11 +14,11 @@
 
 ## 下载 APK
 
-- **当前版本：1.0.16（versionCode 31045）**
-- 仓库内直接下载：[Tsubasa-1.0.16-arm64-release.apk](Tsubasa-1.0.16-arm64-release.apk)
-- GitHub Release：[v1.0.16](https://github.com/zihaocx/tsubasa-android/releases/tag/v1.0.16)
+- **当前版本：1.0.17（versionCode 31046）**
+- 仓库内直接下载：[Tsubasa-1.0.17-arm64-release.apk](Tsubasa-1.0.17-arm64-release.apk)
+- GitHub Release：[v1.0.17](https://github.com/zihaocx/tsubasa-android/releases/tag/v1.0.17)
 - 平台：Android 8.0+，arm64-v8a
-- 签名：Release 构建，沿用既有安装证书（SHA-256 `d1473787e7377671928da503f7fa7464dda74e3fb0c3147098f41afd78873004`）；APK SHA-256：`4cff9e753d7db36010b89a77e59d70c358d4a842f101607a0d8db8ed0613b3c0`
+- 签名：Release 构建，沿用既有安装证书（SHA-256 `d1473787e7377671928da503f7fa7464dda74e3fb0c3147098f41afd78873004`）；APK SHA-256：`e99c77715d2a4da0c4b90bef4584b121b23cf22b940307d842dcf9adc357049e`
 
 
 ## 目录
@@ -140,6 +140,12 @@ VPS 安装脚本固定下载 tsubasa `312.25`，生成的 `tsubasa://` 链接会
 ## 外观
 
 设置 → 外观支持“深海翼（深色）”“浅色”“跟随系统”，选择后立即生效并持久化；状态栏/导航栏图标会随主题切换。
+
+## 简约运行遥测页
+
+App 默认进入“运行”页，使用大面积留白和卡片展示：公网丢包、FEC 补回、应用层丢包、链路评分/抖动、实时速率折线、当前/最低延迟、PMTU、累计上下行、运行时间，以及 4 条多路径轨道的 RTT/丢包。底部导航为“运行 / 节点 / 设置”，设置页和原连接环仍在“节点”页。
+
+为了支持这些指标，Go 引擎统计新增 `sent`、`maxWire`、`jitterMs`，并保留 `recovered`、`paths` 等字段。应用从 peer sent 与 delivered 计算应用层丢包，从 recovered 与丢包前后计数计算 FEC 补回率；无法获得的数据显示 `—`，不伪造数值。
 
 ## 核心 312.25 升级
 

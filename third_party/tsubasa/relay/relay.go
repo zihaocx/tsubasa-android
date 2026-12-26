@@ -2493,6 +2493,7 @@ type Stats struct {
 	MaxWire   int    // current max wire payload (reduced if PMTU discovery found fragmentation)
 	Delivered uint64 // application datagrams handed up
 	Recovered uint64 // of those, reconstructed by FEC (loss masked)
+	Sent      uint64 // peer-sent application datagrams, as far as their numbers go
 	// The application's bytes that have gone into the tunnel and come out of it
 	// since the client started, across every session it has had.
 	BytesUp, BytesDown uint64
@@ -2518,6 +2519,7 @@ func (c *Client) Stats() Stats {
 		MaxWire:   p.MaxWire,
 		Delivered: delivered,
 		Recovered: recovered,
+		Sent:      l.PeerSent(),
 		BytesUp:   c.up.Load(),
 		BytesDown: c.down.Load(),
 		Secured:   l.Secured(),

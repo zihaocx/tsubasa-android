@@ -91,6 +91,7 @@ class TsubasaVpnService : VpnService() {
     private var networkReconnectRunnable: Runnable? = null
     private var statsRunnable: Runnable? = null
     private var lastStatsBytes: Long? = null
+    private var lastStatsUpBytes: Long? = null
     private var lastStatsAt = 0L
 
     override fun onCreate() {
@@ -517,6 +518,7 @@ class TsubasaVpnService : VpnService() {
     private fun startStatsUpdates() {
         stopStatsUpdates()
         lastStatsBytes = null
+        lastStatsUpBytes = null
         lastStatsAt = 0L
         val runnable = object : Runnable {
             override fun run() {
@@ -525,20 +527,27 @@ class TsubasaVpnService : VpnService() {
                 val parsed = raw?.takeIf { it.isNotBlank() }?.let(EngineStats::fromJson)
                 if (parsed != null) {
                     var rate: Long? = null
+                    var upRate: Long? = null
                     val down = parsed.bytesDown
+                    val up = parsed.bytesUp
+                    val now = SystemClock.elapsedRealtime()
+                    val seconds = if (lastStatsAt > 0) (now - lastStatsAt) / 1000.0 else 0.0
                     if (down != null) {
-                        val now = SystemClock.elapsedRealtime()
                         val previous = lastStatsBytes
-                        if (previous != null && now > lastStatsAt) {
-                            val seconds = (now - lastStatsAt) / 1000.0
-                            if (seconds > 0) {
-                                rate = ((down - previous).coerceAtLeast(0) / seconds).toLong()
-                            }
+                        if (previous != null && seconds > 0) {
+                            rate = ((down - previous).coerceAtLeast(0) / seconds).toLong()
                         }
                         lastStatsBytes = down
-                        lastStatsAt = now
                     }
-                    val snapshot = parsed.copy(downRateBps = rate)
+                    if (up != null) {
+                        val previous = lastStatsUpBytes
+                        if (previous != null && seconds > 0) {
+                            upRate = ((up - previous).coerceAtLeast(0) / seconds).toLong()
+                        }
+                        lastStatsUpBytes = up
+                    }
+                    lastStatsAt = now
+                    val snapshot = parsed.copy(downRateBps = rate, upRateBps = upRate)
                     VpnStatus.updateStats(snapshot)
                     val name = activeProfileId?.let { ProfileStore.find(it)?.name } ?: "Tsubasa"
                     val detail = buildString {

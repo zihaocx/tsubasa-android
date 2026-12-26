@@ -1,8 +1,8 @@
 {
-  "versionName": "1.0.16",
-  "versionCode": 31045,
+  "versionName": "1.0.17",
+  "versionCode": 31046,
   "coreVersion": "312.25",
-  "apkUrl": "https://github.com/zihaocx/tsubasa-android/releases/download/v1.0.16/Tsubasa-1.0.16-arm64-release.apk",
-  "sha256": "4cff9e753d7db36010b89a77e59d70c358d4a842f101607a0d8db8ed0613b3c0",
-  "notes": "修复 QUIC look 链接缺少 lookName 导致导入失败；客户端自动使用默认域名，服务端脚本自动补全 look 站点。"
+  "apkUrl": "https://github.com/zihaocx/tsubasa-android/releases/download/v1.0.17/Tsubasa-1.0.17-arm64-release.apk",
+  "sha256": "e99c77715d2a4da0c4b90bef4584b121b23cf22b940307d842dcf9adc357049e",
+  "notes": "默认简约运行页：链路评分、公网/FEC/应用层丢包、实时速率图、延迟/PMTU/流量/运行时间、4 条多路径轨道；底部运行/节点/设置导航。"
 }
