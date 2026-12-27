@@ -90,6 +90,7 @@ main() {
 
     rm -f "$UNIT"
     rm -f "$BIN"
+    rm -f /usr/local/bin/tsubasa-vps
     rm -f /usr/local/share/tsubasa-LICENSE \
           /usr/local/share/tsubasa-NOTICE \
           /usr/local/share/tsubasa-THIRD-PARTY-LICENSES.txt

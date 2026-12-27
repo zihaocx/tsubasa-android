@@ -72,12 +72,47 @@ curl -fsSL https://raw.githubusercontent.com/zihaocx/tsubasa-android/main/server
 脚本会：
 
 1. 下载固定版本 `tsubasa-313.05-linux-<arch>.tar.gz` 并用官方 `SHA256SUMS-313.05` 校验；
-2. 安装 `/usr/local/bin/tsubasa-tun` 和 `/etc/tsubasa/tun.env`（600）；
+2. 安装 `/usr/local/bin/tsubasa-tun`、`/usr/local/bin/tsubasa-vps`，并写入 `/etc/tsubasa/tun.env`（600）和 `/etc/tsubasa/install-state.json`（600）；
 3. 写入 `/etc/systemd/system/tsubasa-tun.service`，使用 `-gateway`（自动配置 IP 转发/NAT）；
 4. 放行常见防火墙（ufw/firewalld）的 UDP 端口或端口跳跃范围，云安全组仍需手动放行；
 5. 生成并打印 `tsubasa://import/v1/<base64url>`，同时保存到 `/etc/tsubasa/client-link.txt`（600）。
 
 链接里包含登录密码，请按敏感凭据保管。脚本不会把链接或密码打印到 systemd 日志。
+
+## VPS 原地升级
+
+安装脚本会把自身复制到 `/usr/local/bin/tsubasa-vps`，并写入 `/etc/tsubasa/install-state.json`（600），保存端口、路径数、端口跳跃、look、FEC、MTU、multi 和节点名称等不会因核心升级而改变的配置。密码仍只保存在 `/etc/tsubasa/tun.env`。
+
+之后在原 VPS 上直接执行：
+
+```bash
+sudo tsubasa-vps upgrade
+```
+
+默认查询官方最新稳定核心并原地升级；也可以固定版本或强制重装：
+
+```bash
+sudo tsubasa-vps upgrade --version 313.05
+sudo tsubasa-vps upgrade --latest
+sudo tsubasa-vps upgrade --force
+```
+
+升级会：
+
+1. 读取 `install-state.json` 和 `tun.env`，不重新询问端口、路径数、端口跳跃、look 和密码；
+2. 下载并校验目标核心；
+3. 备份旧二进制、systemd unit、密码和链接；
+4. 替换核心并重启服务；
+5. 失败自动回滚旧核心和旧配置；
+6. 成功后用新版本刷新 `client-link.txt` 和 `serverCore`，端口和密码保持不变。
+
+旧版本安装没有 `install-state.json` 时，新版脚本会从 `tun.env` 和 `client-link.txt` 自动还原配置；但第一次需要先下载一次新版 `install.sh` 并执行：
+
+```bash
+sudo bash install.sh upgrade
+```
+
+升级不会改动防火墙规则；已放行的 UDP 端口继续使用。App 版本不随服务端核心变化，本次 App 仍为 1.0.18。
 
 ## 一键卸载
 
