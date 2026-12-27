@@ -1,8 +1,8 @@
 {
-  "versionName": "1.0.17",
-  "versionCode": 31046,
-  "coreVersion": "312.25",
-  "apkUrl": "https://github.com/zihaocx/tsubasa-android/releases/download/v1.0.17/Tsubasa-1.0.17-arm64-release.apk",
-  "sha256": "e99c77715d2a4da0c4b90bef4584b121b23cf22b940307d842dcf9adc357049e",
-  "notes": "默认简约运行页：链路评分、公网/FEC/应用层丢包、实时速率图、延迟/PMTU/流量/运行时间、4 条多路径轨道；底部运行/节点/设置导航。"
+  "versionName": "1.0.18",
+  "versionCode": 31047,
+  "coreVersion": "313.05",
+  "apkUrl": "https://github.com/zihaocx/tsubasa-android/releases/download/v1.0.18/Tsubasa-1.0.18-arm64-release.apk",
+  "sha256": "6863ea502063cf02752aee9a3ce9d569df639255f28e7132370f9fc9cbce25f7",
+  "notes": "核心升级 tsubasa 313.05：在线更新/连接存活/防火墙 UDP 回包/mesh 等上游能力；Android 适配新 TUN More 接口，服务端脚本同步 313.05。"
 }

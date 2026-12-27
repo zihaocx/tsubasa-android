@@ -23,7 +23,7 @@
 # tsubasa://import/v1/<base64url> link for the Android app.
 set -euo pipefail
 
-VERSION="312.25"
+VERSION="313.05"
 PORT="15300"
 HOST=""
 NAME=""
@@ -415,7 +415,7 @@ write_config() {
     fi
     local flags="-mode server -listen :${listen} -tun-addr ${TUN_ADDR} -gateway -fec"
     [ "$FEC" -eq 0 ] && flags="${flags/ -fec/}"
-    # 312.25+ detects obfs/look from what each client sends. The server needs
+    # 313.05+ detects obfs/look from what each client sends. The server needs
     # neither -obfs nor -look; -look-site is only for stranger/probe fallback.
     if [ "$LOOK" = "quic" ] && [ -n "$LOOK_SITE" ]; then
         flags="$flags -look-site ${LOOK_SITE}"

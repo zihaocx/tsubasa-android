@@ -41,7 +41,17 @@ func Open(string) (*Device, error) { return nil, errAndroidOpen }
 // Name is synthetic on Android; VpnService configures the interface.
 func (d *Device) Name() string { return "vpn-tun" }
 
-func (d *Device) Read(p []byte) (int, error)  { return d.f.Read(p) }
+func (d *Device) Read(p []byte) (int, error) { return d.f.Read(p) }
+
+// More reads one packet if one is already there, without waiting. VpnService
+// hands us a non-blocking descriptor, so unix.Read reports EAGAIN when empty.
+func (d *Device) More(p []byte) (int, bool) {
+	n, err := unix.Read(int(d.f.Fd()), p)
+	if err != nil || n <= 0 {
+		return 0, false
+	}
+	return n, true
+}
 func (d *Device) Write(p []byte) (int, error) { return d.f.Write(p) }
 
 func (d *Device) SetReadDeadline(t time.Time) error { return d.f.SetReadDeadline(t) }
