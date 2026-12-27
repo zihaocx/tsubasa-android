@@ -37,6 +37,8 @@ PASSWORD=""
 NEW_PASSWORD=0
 FEC=1
 OBFS=1
+FAKETCP=1
+FAKETCP_EXPLICIT=0
 LOOK=""
 LOOK_SITE=""
 LOOK_EXPLICIT=0
@@ -61,6 +63,7 @@ BIN=/usr/local/bin/tsubasa-tun
 CONF_DIR=/etc/tsubasa
 ENV_FILE="$CONF_DIR/tun.env"
 LINK_FILE="$CONF_DIR/client-link.txt"
+PC_LINK_FILE="$CONF_DIR/client-link-pc.txt"
 STATE_FILE="$CONF_DIR/install-state.json"
 SERVICE=tsubasa-tun.service
 ARCHIVE_DIR=/opt/tsubasa
@@ -114,6 +117,8 @@ parse_args() {
             --tun-mtu) TUN_MTU="${2:?--tun-mtu 需要参数}"; shift 2 ;;
             --fec) FEC=1; shift ;;
             --no-fec) FEC=0; shift ;;
+            --faketcp) FAKETCP=1; FAKETCP_EXPLICIT=1; shift ;;
+            --no-faketcp) FAKETCP=0; FAKETCP_EXPLICIT=1; shift ;;
             --obfs) OBFS=1; shift ;;
             --no-obfs) OBFS=0; shift ;;
             --look) LOOK="${2:?--look 需要参数}"; LOOK_EXPLICIT=1; shift 2 ;;
@@ -359,9 +364,9 @@ binary_version() {
 }
 
 write_state() {
-    python3 - "$STATE_FILE" "$VERSION" "$HOST" "$NAME" "$PORT" "$HOP" "$HOP_PORTS" "$PATHS" "$FEC" "$OBFS" "$LOOK" "$LOOK_SITE" "$MULTI" "$WIRE_MTU" "$TUN_MTU" "$TUN_ADDR" "$TUN_ADDR6" <<'PY'
+    python3 - "$STATE_FILE" "$VERSION" "$HOST" "$NAME" "$PORT" "$HOP" "$HOP_PORTS" "$PATHS" "$FEC" "$OBFS" "$LOOK" "$LOOK_SITE" "$MULTI" "$WIRE_MTU" "$TUN_MTU" "$TUN_ADDR" "$TUN_ADDR6" "$FAKETCP" <<'PY'
 import json, os, sys
-path, version, host, name, port, hop, hop_ports, paths, fec, obfs, look, look_site, multi, wire_mtu, tun_mtu, tun_addr, tun_addr6 = sys.argv[1:]
+path, version, host, name, port, hop, hop_ports, paths, fec, obfs, look, look_site, multi, wire_mtu, tun_mtu, tun_addr, tun_addr6, faketcp = sys.argv[1:]
 doc = {
     "stateVersion": 1,
     "version": version,
@@ -373,6 +378,7 @@ doc = {
     "paths": int(paths),
     "fec": int(fec),
     "obfs": int(obfs),
+    "faketcp": int(faketcp),
     "look": look,
     "lookSite": look_site,
     "multi": int(multi),
@@ -406,6 +412,7 @@ values = {
     "PATHS": d.get("paths", 4),
     "FEC": d.get("fec", 1),
     "OBFS": d.get("obfs", 0),
+    "FAKETCP": d.get("faketcp", 1),
     "LOOK": d.get("look", ""),
     "LOOK_SITE": d.get("lookSite", ""),
     "MULTI": d.get("multi", 0),
@@ -418,6 +425,9 @@ for key, value in values.items():
     print(f"{key}={shlex.quote(str(value))}")
 PY
 )"
+    if [ "$LOOK" = "quic" ] && [ -z "$LOOK_SITE" ]; then
+        LOOK_SITE="www.cloudflare.com:443"
+    fi
 }
 
 load_password() {
@@ -482,6 +492,8 @@ port = int(link["port"]) if "port" in link else port
 paths = int(link.get("paths", 4))
 fec = 1 if bool(link.get("fec", True)) else 0
 obfs = 1 if bool(link.get("obfs", ("-obfs" in flags))) else 0
+transport_flag = flag_value("-transport")
+faketcp = 1 if transport_flag in ("", "auto", "faketcp") else 0
 look = link.get("look", "") or (flag_value("-look") or "")
 look_name = link.get("lookName", "") or ""
 look_site = flag_value("-look-site") or ((look_name + ":443") if look_name else "")
@@ -508,6 +520,7 @@ doc = {
     "paths": paths,
     "fec": fec,
     "obfs": obfs,
+    "faketcp": faketcp,
     "look": look if look in ("", "quic") else "",
     "lookSite": look_site,
     "multi": 1 if "-multi" in flags else 0,
@@ -626,6 +639,7 @@ write_config() {
     fi
     local flags="-mode server -listen :${listen} -tun-addr ${TUN_ADDR} -gateway -fec"
     [ "$FEC" -eq 0 ] && flags="${flags/ -fec/}"
+    [ "$FAKETCP" -eq 1 ] && flags="$flags -transport auto"
     # 313.05+ detects obfs/look from what each client sends. The server needs
     # neither -obfs nor -look; -look-site is only for stranger/probe fallback.
     if [ "$LOOK" = "quic" ] && [ -n "$LOOK_SITE" ]; then
@@ -697,19 +711,34 @@ open_firewall() {
             local p="$PORT"
             while [ "$p" -le "$end" ]; do
                 ufw allow "${p}/udp" >/dev/null || true
+                [ "$FAKETCP" -eq 1 ] && ufw allow "${p}/tcp" >/dev/null || true
                 p=$((p + 1))
             done
         else
             ufw allow "${PORT}/udp" >/dev/null || true
+            [ "$FAKETCP" -eq 1 ] && ufw allow "${PORT}/tcp" >/dev/null || true
         fi
-        say "已放行 ufw UDP ${port_label}"
+        if [ "$FAKETCP" -eq 1 ]; then
+            say "已放行 ufw UDP+TCP ${port_label}"
+        else
+            say "已放行 ufw UDP ${port_label}"
+        fi
     fi
     if command -v firewall-cmd >/dev/null 2>&1 && firewall-cmd --state >/dev/null 2>&1; then
         firewall-cmd --permanent --add-port="${port_label}/udp" >/dev/null || true
+        [ "$FAKETCP" -eq 1 ] && firewall-cmd --permanent --add-port="${port_label}/tcp" >/dev/null || true
         firewall-cmd --reload >/dev/null || true
-        say "已放行 firewalld UDP ${port_label}"
+        if [ "$FAKETCP" -eq 1 ]; then
+            say "已放行 firewalld UDP+TCP ${port_label}"
+        else
+            say "已放行 firewalld UDP ${port_label}"
+        fi
     fi
-    say "提醒：如使用云厂商安全组，请另外放行 UDP ${port_label}"
+    if [ "$FAKETCP" -eq 1 ]; then
+        say "提醒：如使用云厂商安全组，请另外放行 UDP+TCP ${port_label}"
+    else
+        say "提醒：如使用云厂商安全组，请另外放行 UDP ${port_label}"
+    fi
 }
 
 make_link() {
@@ -760,19 +789,48 @@ PY
     chmod 600 "$LINK_FILE"
 }
 
+make_pc_link() {
+    [ -x "$BIN" ] || { warn "找不到 ${BIN}，跳过 PC 链接生成"; rm -f "$PC_LINK_FILE"; return 0; }
+    local listen="$PORT" end
+    if [ "$HOP" -eq 1 ]; then
+        end=$(port_range_end)
+        [ "$end" -gt "$PORT" ] && listen="${PORT}-${end}"
+    fi
+    local transport="udp"
+    [ "$FAKETCP" -eq 1 ] && transport="auto"
+    local args=(-mode server -listen ":${listen}" -tun-addr "$TUN_ADDR" -link "$HOST" -transport "$transport")
+    [ "$FEC" -eq 1 ] && args+=(-fec)
+    [ "$MULTI" -eq 1 ] && args+=(-multi)
+    if [ "$LOOK" = "quic" ]; then
+        args+=(-look quic -look-site "$LOOK_SITE")
+    fi
+    local pc_link
+    if ! pc_link=$(TSUBASA_PASSWORD="$PASSWORD" "$BIN" "${args[@]}" 2>/dev/null); then
+        warn "PC/yamabiko 链接生成失败（服务端仍可正常使用）"
+        rm -f "$PC_LINK_FILE"
+        return 0
+    fi
+    printf '%s\n' "$pc_link" > "$PC_LINK_FILE"
+    chmod 600 "$PC_LINK_FILE"
+}
+
 print_result() {
-    local link link_hint
+    local link link_hint pc_link transport_label
     link=$(cat "$LINK_FILE")
+    pc_link=""
+    [ -f "$PC_LINK_FILE" ] && pc_link=$(cat "$PC_LINK_FILE")
+    transport_label="UDP"
+    [ "$FAKETCP" -eq 1 ] && transport_label="UDP+TCP"
     if [ "$HOP" -eq 1 ]; then
         local end
         end=$(port_range_end)
         if [ "$end" -gt "$PORT" ]; then
-            link_hint="${HOST}:${PORT}-${end} (UDP，端口跳跃已启用，连续 ${HOP_PORTS} 个端口)"
+            link_hint="${HOST}:${PORT}-${end} (${transport_label}，端口跳跃已启用，连续 ${HOP_PORTS} 个端口)"
         else
-            link_hint="${HOST}:${PORT} (UDP，端口跳跃已启用，范围 1 个端口)"
+            link_hint="${HOST}:${PORT} (${transport_label}，端口跳跃已启用，范围 1 个端口)"
         fi
     else
-        link_hint="${HOST}:${PORT} (UDP，端口跳跃未启用)"
+        link_hint="${HOST}:${PORT} (${transport_label}，端口跳跃未启用)"
     fi
     echo
     printf '\033[1;32m=== tsubasa 已就绪 ===\033[0m\n'
@@ -781,10 +839,16 @@ print_result() {
     echo "密码已保存在 ${ENV_FILE} (600，root only)"
     echo "查看服务日志: journalctl -u ${SERVICE} -f"
     echo
-    echo "在 Android 的 Tsubasa App 中点击 +，粘贴或直接打开："
+    echo "在 Android 的 Tsubasa App 中点击 +，粘贴或直接打开（UDP 链接）："
     echo
     printf '%s\n' "$link"
     echo
+    if [ -n "$pc_link" ]; then
+        echo "PC / yamabiko 链接（$([ "$FAKETCP" -eq 1 ] && echo "faketcp-auto" || echo "UDP")）："
+        echo
+        printf '%s\n' "$pc_link"
+        echo
+    fi
     if command -v qrencode >/dev/null 2>&1; then
         qrencode -t ANSIUTF8 "$link"
     fi
@@ -802,6 +866,7 @@ backup_for_upgrade() {
     cp -a "$BIN" "$ROLLBACK_DIR/tsubasa-tun" 2>/dev/null || die "无法备份当前二进制"
     cp -a "$ENV_FILE" "$ROLLBACK_DIR/tun.env" 2>/dev/null || true
     cp -a "$LINK_FILE" "$ROLLBACK_DIR/client-link.txt" 2>/dev/null || true
+    cp -a "$PC_LINK_FILE" "$ROLLBACK_DIR/client-link-pc.txt" 2>/dev/null || true
     cp -a "/etc/systemd/system/$SERVICE" "$ROLLBACK_DIR/$SERVICE" 2>/dev/null || true
     [ -f "$STATE_FILE" ] && cp -a "$STATE_FILE" "$ROLLBACK_DIR/install-state.json" 2>/dev/null || true
     ROLLBACK_ARMED=1
@@ -814,6 +879,11 @@ rollback_upgrade() {
     [ -f "$ROLLBACK_DIR/tsubasa-tun" ] && install -m 0755 "$ROLLBACK_DIR/tsubasa-tun" "$BIN" 2>/dev/null || true
     [ -f "$ROLLBACK_DIR/tun.env" ] && cp -a "$ROLLBACK_DIR/tun.env" "$ENV_FILE" 2>/dev/null || true
     [ -f "$ROLLBACK_DIR/client-link.txt" ] && cp -a "$ROLLBACK_DIR/client-link.txt" "$LINK_FILE" 2>/dev/null || true
+    if [ -f "$ROLLBACK_DIR/client-link-pc.txt" ]; then
+        cp -a "$ROLLBACK_DIR/client-link-pc.txt" "$PC_LINK_FILE" 2>/dev/null || true
+    else
+        rm -f "$PC_LINK_FILE"
+    fi
     [ -f "$ROLLBACK_DIR/$SERVICE" ] && cp -a "$ROLLBACK_DIR/$SERVICE" "/etc/systemd/system/$SERVICE" 2>/dev/null || true
     [ -f "$ROLLBACK_DIR/install-state.json" ] && cp -a "$ROLLBACK_DIR/install-state.json" "$STATE_FILE" 2>/dev/null || true
     systemctl daemon-reload || true
@@ -845,7 +915,12 @@ install_helper() {
 upgrade_all() {
     need_root
     install_deps
+    local cli_faketcp="$FAKETCP"
+    local cli_faketcp_explicit="$FAKETCP_EXPLICIT"
     load_existing_state
+    if [ "$cli_faketcp_explicit" -eq 1 ]; then
+        FAKETCP="$cli_faketcp"
+    fi
     load_password
     local current="$VERSION"
     local actual
@@ -858,10 +933,17 @@ upgrade_all() {
         target=$(latest_version)
     fi
     say "当前核心：${current}，目标核心：${target}"
+    if [ "$FAKETCP" -eq 1 ]; then
+        grep -q -- '-transport auto' "$ENV_FILE" || FORCE_UPGRADE=1
+    else
+        grep -q -- '-transport auto' "$ENV_FILE" && FORCE_UPGRADE=1
+    fi
     if [ "$target" = "$current" ] && [ "$FORCE_UPGRADE" -ne 1 ]; then
         say "已经是目标版本；刷新节点链接；如需重装使用 --force"
         VERSION="$current"
+        open_firewall
         make_link
+        make_pc_link
         write_state
         install_helper
         return 0
@@ -874,7 +956,9 @@ upgrade_all() {
     if ! write_config; then
         die "升级后服务启动失败"
     fi
+    open_firewall
     make_link
+    make_pc_link
     write_state
     UPGRADING=0
     ROLLBACK_ARMED=0
@@ -921,6 +1005,7 @@ main() {
     download_release
     write_config
     make_link
+    make_pc_link
     open_firewall
     write_state
     install_helper

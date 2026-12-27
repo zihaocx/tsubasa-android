@@ -4,7 +4,7 @@
 
 一个独立的 Android VPN 客户端，使用 [tsubasa](https://github.com/AFK-in-RL/tsubasa) 的 UDP FEC 隧道作为传输层；配套 VPS 一键脚本会安装服务端并生成 `tsubasa://` 链接，App 里粘贴或直接打开链接即可导入。
 
-当前为 **MVP**：非 root、UDP transport、FEC、混淆、全流量 VPN。服务端启用 `-streams` 时，Android 端用 gVisor 用户态 TCP 栈把 TCP 连接转成 tsubasa streams，UDP/ICMP 仍走 packet 模式；协议实现来自 vendored 的 tsubasa `v313.05`（wire protocol 2）。
+当前为 **MVP**：非 root、Android 客户端 UDP transport、FEC、混淆、全流量 VPN；VPS 服务端默认开启 `-transport auto`（UDP + fake-TCP），PC 端可用 `faketcp-auto` 链接。服务端启用 `-streams` 时，Android 端用 gVisor 用户态 TCP 栈把 TCP 连接转成 tsubasa streams，UDP/ICMP 仍走 packet 模式；协议实现来自 vendored 的 tsubasa `v313.05`（wire protocol 2）。
 
 ## 品牌资源
 
@@ -59,6 +59,7 @@ curl -fsSL https://raw.githubusercontent.com/zihaocx/tsubasa-android/main/server
 --new-password        重新生成密码（会作废之前的链接）
 --paths N             客户端并行路径数（1..16）；不传时交互询问，回车默认 4
 --fec / --no-fec      服务端 FEC 开关（默认开）
+--faketcp / --no-faketcp 服务端 fake-TCP 开关（默认开，使用 -transport auto）
 --obfs / --no-obfs    服务端混淆开关（默认开）
 --no-fec、--no-obfs 只影响客户端链接和 server flags，需要和客户端配置一致
 --wire-mtu 1452       线上 UDP 最大负载
@@ -74,14 +75,20 @@ curl -fsSL https://raw.githubusercontent.com/zihaocx/tsubasa-android/main/server
 1. 下载固定版本 `tsubasa-313.05-linux-<arch>.tar.gz` 并用官方 `SHA256SUMS-313.05` 校验；
 2. 安装 `/usr/local/bin/tsubasa-tun`、`/usr/local/bin/tsubasa-vps`，并写入 `/etc/tsubasa/tun.env`（600）和 `/etc/tsubasa/install-state.json`（600）；
 3. 写入 `/etc/systemd/system/tsubasa-tun.service`，使用 `-gateway`（自动配置 IP 转发/NAT）；
-4. 放行常见防火墙（ufw/firewalld）的 UDP 端口或端口跳跃范围，云安全组仍需手动放行；
-5. 生成并打印 `tsubasa://import/v1/<base64url>`，同时保存到 `/etc/tsubasa/client-link.txt`（600）。
+4. 放行常见防火墙（ufw/firewalld）的 UDP 端口或端口跳跃范围；开启 fake-TCP 时同时放行 TCP，云安全组也需放行 UDP+TCP；
+5. 生成并打印 Android App 的 `tsubasa://import/v1/<base64url>`，保存到 `/etc/tsubasa/client-link.txt`（600）；同时生成 PC/yamabiko 的 `faketcp-auto` 链接，保存到 `/etc/tsubasa/client-link-pc.txt`（600）。
 
 链接里包含登录密码，请按敏感凭据保管。脚本不会把链接或密码打印到 systemd 日志。
 
+## PC 端 fake-TCP
+
+服务端脚本默认写入 `-transport auto`，同时监听 UDP 和 TCP/fake-TCP。Android App 仍然使用 `client-link.txt` 中的 UDP 链接；PC/yamabiko 使用 `client-link-pc.txt` 中的 `transport=faketcp-auto` 链接。两者连接同一个服务端、同一个密码和端口。
+
+服务端开启 fake-TCP 后需要同时放行 **UDP 和 TCP** 的对应端口；脚本会处理 ufw/firewalld，云安全组仍需手动放行。若同一 TCP 端口已被其他程序占用，tsubasa 会退回只监听 UDP，并在日志中提示。
+
 ## VPS 原地升级
 
-安装脚本会把自身复制到 `/usr/local/bin/tsubasa-vps`，并写入 `/etc/tsubasa/install-state.json`（600），保存端口、路径数、端口跳跃、look、FEC、MTU、multi 和节点名称等不会因核心升级而改变的配置。密码仍只保存在 `/etc/tsubasa/tun.env`。
+安装脚本会把自身复制到 `/usr/local/bin/tsubasa-vps`，并写入 `/etc/tsubasa/install-state.json`（600），保存端口、路径数、端口跳跃、fake-TCP/auto、look、FEC、MTU、multi 和节点名称等不会因核心升级而改变的配置。密码仍只保存在 `/etc/tsubasa/tun.env`。
 
 之后在原 VPS 上直接执行：
 
@@ -189,7 +196,7 @@ App 内置核心与 VPS 脚本已同步到 tsubasa **313.05**。313.05 保持 31
 ## P2：QUIC 伪装、链路质量与省电
 
 - **QUIC look**：VPS 脚本支持 `--look quic --look-site HOST:PORT`，交互安装也会询问；服务端以 `-look quic -look-site` 启动，节点链接携带 `look` 和 `lookName`。App 线路编辑里可开启 QUIC 伪装并填写 look 域名；旧链接缺少 lookName 时客户端会使用 `www.cloudflare.com` 作为默认值，服务端脚本也会自动补全。QUIC 伪装与混淆互斥。
-- **非 root 限制**：Android 客户端只支持 UDP transport 上的 QUIC look。fake-TCP/TLS look 需要 raw socket/streams，当前非 root Android 客户端不启用。
+- **非 root 限制**：Android 客户端只支持 UDP transport 上的 QUIC look。服务端可以默认开启 fake-TCP 给 PC/yamabiko 使用；Android 非 root 端仍不会发起 fake-TCP。fake-TCP/TLS look 需要 raw socket/streams。
 - **链路质量**：服务统一每 2 秒采样一次引擎统计，主页、通知和设置 → 连接参数共享结果。连接参数页显示当前/最小 RTT、丢包率、活跃路径、实时下行、带宽估算、累计流量、安全握手和逐路径明细。
 - **端口跳跃**：链接新增 `serverPorts`，连接参数显示服务端连续端口范围。
 - **自适应重连**：网络切换后去抖重连，引擎异常重试采用 1.5 秒 / 3 秒退避。
