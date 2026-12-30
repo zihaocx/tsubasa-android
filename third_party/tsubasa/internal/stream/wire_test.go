@@ -14,8 +14,7 @@ import (
 func parsePacket(p []byte) (uint64, uint64, []frame, error) { return parsePacketInto(p, nil) }
 
 // A packet's frames go in the room its reader gives them, as many as fit, and
-// those past it where append puts them: the same frames either way. (By
-// PatchouliTC, pull request 22.)
+// those past it where append puts them: the same frames either way.
 func TestFramesGoInTheRoomGiven(t *testing.T) {
 	var room [inlineFrames]frame
 	for _, empty := range [][]byte{{0, 0}, {1, 0}} {

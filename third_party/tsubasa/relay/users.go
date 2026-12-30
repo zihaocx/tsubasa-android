@@ -31,8 +31,21 @@ func NewUsers() *Users { return &Users{} }
 
 func (u *Users) add(s *Server) {
 	u.mu.Lock()
+	defer u.mu.Unlock()
 	u.servers = append(u.servers, s)
-	u.mu.Unlock()
+	if u.peers != nil { // made after a reload: it has what that gave the others
+		s.keys.update(s.cfg, keysOf(s, u.peers, u.nodes))
+	}
+}
+
+// keysOf is the keys that a server is given: the clients', and the nodes' where it is a node's.
+// (The server of what chains carry is none, and had them: a session under one was taken for a
+// node's, and there was no network to take it to.)
+func keysOf(s *Server, clients, nodes []Peer) []Peer {
+	if s.cfg.Mesh == nil {
+		return staying(clients)
+	}
+	return append(slices.Clone(clients), nodes...)
 }
 
 // Reloaded is what a reload did: the clients added, changed (another
@@ -102,15 +115,14 @@ func (u *Users) takeLocked(clients, nodes []Peer) (Reloaded, error) {
 	if len(u.servers) == 0 {
 		return res, errors.New("relay: no server to reload")
 	}
-	peers := append(slices.Clone(clients), nodes...)
 	cfg := u.servers[0].cfg
-	cfg.Peers = peers
-	if err := cfg.validatePeers(); err != nil {
+	cfg.Peers = append(slices.Clone(clients), nodes...)
+	if err := errors.Join(cfg.validatePeers(), Onward(clients, cfg.Mesh != nil)); err != nil {
 		return res, err
 	}
 	added, removed := map[string][]*serverKey{}, map[string][]*serverKey{}
 	for _, s := range u.servers {
-		a, r := s.keys.update(s.cfg, peers)
+		a, r := s.keys.update(s.cfg, keysOf(s, clients, nodes))
 		res.SessionsClosed += s.closeRemoved()
 		for _, sk := range a {
 			added[sk.name] = append(added[sk.name], sk)
@@ -216,7 +228,7 @@ func (k *keyring) update(cfg Config, peers []Peer) (added, removed []*serverKey)
 			continue
 		}
 		i := slices.IndexFunc(peers, func(p Peer) bool {
-			return p.Name == sk.name && bytes.Equal(p.PSK, sk.psk) && p.Refuse == sk.refuse && p.StreamsOnly == sk.streams && p.node == sk.node && slices.Equal(p.AllowedIPs, sk.allowed)
+			return p.Name == sk.name && bytes.Equal(p.PSK, sk.psk) && p.Refuse == sk.refuse && p.StreamsOnly == (sk.streams && sk.to == "") && p.To == sk.to && p.node == sk.node && slices.Equal(p.AllowedIPs, sk.allowed)
 		})
 		if i >= 0 && !kept[i] {
 			kept[i] = true

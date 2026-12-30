@@ -43,6 +43,10 @@ type Peer struct {
 	// address: its inner packets are refused, and it is served streams alone
 	// (Config.Streams).
 	StreamsOnly bool
+	// To, if set, is the name of another node of the server's network (Config.Mesh): the
+	// client is that one's, where it has a password of its own, and what it sends goes on
+	// there as it is (onward.go). It has nothing of this server.
+	To string
 
 	node mesh.ID // the key is a node's (Mesh)
 }
@@ -63,6 +67,7 @@ type serverKey struct {
 	allowed []netip.Prefix // inner addresses the key is bound to; nil: any not held by a peer
 	refuse  string         // non-empty: handshakes under this key are refused, with this reason
 	streams bool           // streams only: no inner address, and no inner packet taken
+	to      string         // the client goes on to the node of the name (Peer.To)
 	node    mesh.ID        // a node's
 	at      int            // its place in the ring
 
@@ -177,7 +182,7 @@ type shapers struct{ veil, veilTCP, quic, recs wireShaper }
 // newServerKey is the key of a client, or the shared one (name ""), at its
 // place in the ring.
 func newServerKey(cfg Config, p Peer, at int) *serverKey {
-	sk := &serverKey{name: p.Name, psk: p.PSK, refuse: p.Refuse, streams: p.StreamsOnly, node: p.node, since: time.Now(), at: at,
+	sk := &serverKey{name: p.Name, psk: p.PSK, refuse: p.Refuse, streams: p.StreamsOnly || p.To != "", to: p.To, node: p.node, since: time.Now(), at: at,
 		long: shapers{quic: mimic.NewDataShaper(p.PSK, false), recs: mimic.NewRecordShaper(p.PSK)}}
 	cfg.Transport = "udp"
 	sk.long.veil = obfs.New(p.PSK, cfg.obfsMode())
@@ -331,7 +336,11 @@ func (k *keyring) accept(cfg Config, pkt []byte, only int, from *net.UDPAddr) (r
 // every so often.
 func (k *keyring) noteRefused(cfg Config, key *serverKey, from fmt.Stringer) {
 	if n, due := k.refused.count(time.Now()); due {
-		cfg.logf("refused %d handshake(s), the latest from %v as %s: %s", n, from, key.who(), key.refuse)
+		why := key.refuse
+		if why == "" {
+			why = "it goes on to " + key.to + ", and its link has no via="
+		}
+		cfg.logf("refused %d handshake(s), the latest from %v as %s: %s", n, from, key.who(), why)
 	}
 }
 
@@ -438,6 +447,9 @@ func (c Config) validatePeers() error {
 		if p.StreamsOnly && len(p.AllowedIPs) > 0 {
 			return fmt.Errorf("relay config: peer %q is served streams only and holds inner addresses", p.Name)
 		}
+		if p.To != "" && (p.StreamsOnly || len(p.AllowedIPs) > 0) {
+			return fmt.Errorf("relay config: peer %q goes on to %s, where its inner addresses are said, and has none here", p.Name, p.To)
+		}
 		if p.StreamsOnly && !c.Streams && p.node == (mesh.ID{}) {
 			return fmt.Errorf("relay config: peer %q is served streams only, and the server takes no streams: it could do nothing", p.Name)
 		}
@@ -463,6 +475,16 @@ func (c Config) validatePeers() error {
 					}
 				}
 			}
+		}
+	}
+	return nil
+}
+
+// Onward is whether those of clients who go on to another node (Peer.To) can, from a server that is one, or none.
+func Onward(clients []Peer, isNode bool) error {
+	for _, p := range clients {
+		if p.To != "" && !isNode {
+			return fmt.Errorf("peer %q goes on to %s, and this server is of no network of machines (-mesh)", p.Name, p.To)
 		}
 	}
 	return nil

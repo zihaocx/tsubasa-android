@@ -84,9 +84,12 @@ type alongRepair struct {
 // Along says whether repairs go among the packets: this end is not to ask for any.
 func (l *Link) Along() bool { return l.along != nil }
 
-// encodeAlong has packets go at now, each with room for its header before it, and the repairs that
-// are due among them.
-func (l *Link) encodeAlong(packets [][]byte, now time.Time) [][]byte {
+// anyPath is each packet's own, as the link has it (seal).
+const anyPath = -1
+
+// encodeAlong has packets go at now by a path, each with room for its header before it, and the
+// repairs that are due among them.
+func (l *Link) encodeAlong(packets [][]byte, path int, now time.Time) [][]byte {
 	out := make([][]byte, 0, len(packets)+1)
 	a := l.along
 	if !a.wants.Load() && !a.wants.Swap(true) {
@@ -99,7 +102,11 @@ func (l *Link) encodeAlong(packets [][]byte, now time.Time) [][]byte {
 	for _, p := range packets {
 		n := a.sent.Add(p[frame.SourceHdr:], now)
 		frame.PutSource(p, uint32(n))
-		out = append(out, l.seal(p))
+		if path == anyPath {
+			out = append(out, l.seal(p))
+		} else {
+			out = append(out, l.sealOn(uint8(path), p))
+		}
 		l.nSourcesSealed.Add(1)
 		l.sizeAlong(now)
 		for a.credit += a.share; a.credit >= 1; a.credit-- {
@@ -162,7 +169,8 @@ func (l *Link) repairAlong(last uint64, k int, share, reads float64, now time.Ti
 	p := sizing.Params{Overhead: l.around(), DataHdr: frame.RepairHdr, FragHdr: frame.RepairHdr, MaxWire: l.baseMaxWire, Win: l.p.Win, Policy: sizing.PadUp}
 	l.pmu.RUnlock()
 	padTo := 0
-	if plan, err := p.Plan(len(coded)); err == nil && len(plan) == 1 {
+	var one [1]sizing.Chunk
+	if plan, err := p.Plan(one[:], len(coded)); err == nil && len(plan) == 1 {
 		padTo = plan[0].PadTo // clear of the lengths that the path loses
 	}
 	return [][]byte{l.seal(frame.BuildRepair(uint16(last), how, coded, padTo))}

@@ -65,6 +65,7 @@ datagrams of some lengths are dropped, and 280 bytes, with the 17 of the
 obfuscation of section 7 added, is below the lengths observed to be. The
 handshake must work before anything about the path is known. The length is
 drawn so that sessions do not all open with two datagrams of one length.
+Where more is known they may be longer (3.7).
 
 ### 3.1 Handshake-init (initiator to responder)
 
@@ -116,6 +117,8 @@ say by the padding. A field of a type an end does not know is skipped.
 | 3 | path | in an init under a look alone: `session u32 \| path u8`. The handshake opens that path of that session, and no session comes of it (8.6). With one byte more, 1, the flow is one come back (8.7). |
 | 4 | here | in the response to an init for a flow come back: 1 if the responder has the session, 0 if not (8.7). |
 | 5 | piece | `n u8 \| which u8 \| piece`: of the initiator's post-quantum key in an init, of the ciphertext in a response (3.7) |
+| 6 | spare | in the response to an init under a look that announces bit 22: `n × port u16`, ports that the responder has to spare (8.8). Left out where there is no room for it |
+| 7 | long piece | `n u8 \| which u8`: as 5, of a piece that is longer than a field can be. The piece is the last bytes of the plaintext, behind the zeroes that end the fields, of which there is one at least (3.7) |
 
 The responder chooses the highest version both speak. A capability is in use
 on a session when both ends announced it.
@@ -140,6 +143,12 @@ Version 2 defines these capabilities:
 | 19 | datagrams of streams as packets | the end reads a stream's datagram as 5.13 has it. Only with bit 4 |
 | 20 | answers cut anyhow | the initiator reads the answer to a look's hello under TCP headers however it is cut into segments, and whatever is joined of them (9) |
 | 21 | what has come of probes | the end says in its report on a PROBE which packets have come (5.3): its peer can ask how long a datagram may be (5.4) |
+| 22 | elsewhere | under a look: a responder says which ports it has to spare, and stands for the site that each flow of a session asks for; an initiator reads the one, and may use the other (8.8) |
+| 23 | opened by a name | the end that connects what a stream asks for takes `dns:address:port/name:port`: it asks the resolver at that address for the name's IPv4 addresses and connects to one that is on the internet, where who opened the stream has asked the same and does not have the answer yet. Where there is none it resets the stream with code 6 and has sent nothing on. Of a responder with bit 3, and of a node (10) |
+| 24 | thirds | the end reads the field `long piece`, and a handshake whose datagrams are as long as that makes them (3.7) |
+| 25 | short reports | the end reads the field `short report`; between two that do there is no other (5.3) |
+| 26 | runs | an initiator with bit 5 takes what is carried for it many at a time. To one that does not announce this a responder sends such datagrams one by one: with a single processor it loses some of so many |
+| 27 | clients by way of others | the end, if it is a node, takes the datagrams of its own clients that another node hands on (10) |
 
 ### 3.4 No common version
 
@@ -209,6 +218,15 @@ for each eight:
 
 Any `n` pieces whose coefficients are independent make the value.
 
+With a responder that is known to announce bit 24 `n` may be less than 8, where datagrams as long
+as that makes them are known to pass both ways. A piece that is longer than a field can be then
+has the field `long piece` in place of `piece`. The responder cuts the ciphertext in as
+many as the key was. For as many bytes sent one round trip is enough more often: with 30 %
+lost each way in 99.91 cases of a hundred for 99.90, with 50 % in 86 for 56. The reference
+implementation cuts the key in 3, which makes the datagrams 455 to 551 bytes long, once 600
+bytes and more have passed both ways between the two, for as long as it sends from the same
+address; if nothing is heard of that, the next init is in 8 to 10 again.
+
 - The responder answers nothing before it has the key. The init that makes that whole it
   answers with `n` responses, each with another piece of the ciphertext, and each init after
   that with one more, at the port that it came from. All have the same `ephS` and session
@@ -217,13 +235,13 @@ Any `n` pieces whose coefficients are independent make the value.
 - So an initiator may send its inits from several of its ports, to several of the
   responder's too, and go on by the one that answers come by. By which port the session goes
   its packets then say. The reference implementation sends `n` from each of four ports, or
-  twice as many and a few from one alone.
+  twice as many and a few from one alone; cut in 3, 18 from the four or 9 to 11 from the one.
 - One that has some of the ciphertext and not all sends more pieces of the key, and is
   answered with more.
 - The session's keys are those of 8.1, and as there no packet crosses under the
   handshake's own.
 
-A responder that knows nothing of pieces skips the field, answers the first init that
+A responder that knows nothing of pieces, or of long ones, skips the field, answers the first init that
 arrives, and refuses the others as the same again. Its response has no piece; the exchange
 of section 6 follows.
 
@@ -361,10 +379,11 @@ what error correction repairs (5.5): a frame that is rebuilt has none.
 | 0x02 | seen | `n × (tag u8 \| version u16)`: declarations of the peer's that the sender has taken |
 | 0x03 | hops wanted | nothing: asks a relay how the hops beyond it are doing (5.7) |
 | 0x04 | hops | `n × (hop u8 \| round trip u16 \| loss u16 \| rate u32 \| low u16 \| high u16)` (5.7) |
+| 0x05 | short report | `path u8 \| counter u24 \| packets u24 \| bytes u32 \| received-at u24 \| held u24`, and `came` as 0x01: of a report's numbers the last bytes (5.3) |
 | 0x10 | repairs | `version u16 \| repairs u16 \| loss u16 \| flags u8` (5.5) |
 | 0x11 | sizes | `version u16 \| low u16 \| high u16 \| largest u16` (5.4) |
 | 0x12 | carry | `version u16 \| paths u8` (5.9): the top two bits are not of the count. A client's |
-| 0x13 | ports | `version u16 \| n × port u16`, n from 1 to 64 (5.9). A server's |
+| 0x13 | ports | `version u16 \| n × port u16`, n from 1 to 64 (5.9, and 8.8). A server's |
 | 0x14 | addresses | `version u16 \| n × (address[4] \| bits u8)` (5.10). A client's |
 | 0x15 | addresses, IPv6 | `version u16 \| n × (address[16] \| bits u8)` (5.10). A client's |
 | 0x16 | in place of | `version u16 \| packet` (5.8). A client's |
@@ -407,6 +426,21 @@ A report says what an end has received on one path:
   the last 128 packets have, a bit each. The
   lowest bit of the first number is that of `counter`, the next that of the one before.
 
+Where both ends announced bit 25 a report is in its short form, with the last bytes
+of each number, and who reads it knows the rest:
+
+- `counter` is the last that it has sent on the path whose number ends in those three
+  bytes;
+- `packets` is nearest to `number - (number' - packets')`, with the number of `counter`
+  (4), and the other two of the report of the path before, or 0: only as many as have been lost since
+  then come between;
+- `bytes` is nearest to that report's, or 0;
+- `received-at` is nearest to what the peer's clock shows by now, less `held`: what it
+  showed as the last report of any path went, `received-at` and `held` together, and what
+  has passed since by the reader's own. Of the first report the zero is as the reader likes.
+- `held` at its most, 2^24 - 1, is for longer than it can say, and nothing is measured by
+  such a report.
+
 A report is sent to an end that asked for it, in one of two ways. It says
 which path it is of, and may go behind a packet on any of the session's; one
 packet may take several.
@@ -416,7 +450,9 @@ packets arrive on a path, it is to be sent a report of that path that often
 (an interval of zero: not at all). One that sends STREAM frames measures it,
 and until its declaration has arrived is taken to want one every 250 ms.
 The end that receives does the timing: it owes a report for a path when a
-packet has arrived there and the interval has passed since its last report.
+packet has arrived there and the interval has passed since its last report. But
+where less than 3200 bytes have come since, it owes none before 250 ms have
+passed, for a report takes some hundred on the wire; the sender counts on that.
 What it owes it sends at once, on the path the packet came by, behind a packet
 or by itself; or, where that packet was a KEEPALIVE, within 20 ms, for a packet
 to go behind. The sender takes a report for late only past another interval
@@ -726,8 +762,9 @@ bytes, the last padded with zeroes — 14 for the key, 13 for the ciphertext —
 and sent as KEM frames, each padded so that the packet is from 128 to 280
 bytes, the length drawn for each frame as for a handshake datagram (3).
 The pieces are the sources of one generation exactly as in 5.5 (so a repair's
-symbol is 91 bytes) and travel with repairs, so that any 14, or 13, frames
-that arrive rebuild the whole.
+symbol is 91 bytes) and travel with repairs: any 14, or 13, frames whose
+coefficients are independent rebuild the whole. Of a choice with two repairs or
+more they are not in about one case in two hundred, and one frame more does.
 
 | kind | sent by | meaning |
 |---|---|---|
@@ -973,6 +1010,11 @@ its own direction's.
 Like the obfuscation, this hides the header from those without the password
 and authenticates nothing; the AEAD inside does.
 
+An initiator sends no datagram longer than its first, 1250 bytes, as a browser does not. A
+responder begins each flow with some that are no longer either: in the reference
+implementation 90 to 179 of 1000 bytes and more, before the first that is as long as the path
+takes. Neither end relies on it that the other does so.
+
 A handshake-init of section 3 is not accepted inside such a packet.
 
 ### 8.5 What is not a handshake of this protocol
@@ -1051,6 +1093,23 @@ responder has to.
 
 The first handshake of an initiator that has been to the server before may offer
 such a ticket too, with a random packet of the above form behind it.
+
+### 8.8 A name that is cut off
+
+There are networks that read the name in a ClientHello, and behind one that they do
+not let through drop what the initiator sends to that address and port for some
+minutes, and nothing that the responder sends. With capability bit 22 at both ends a session
+gets past that.
+
+The responder's answer to a hello that makes a session says which ports it has to spare (the
+field `spare`, 3.3), ports that lead to it as the one does that the hello came to. It may speak
+of more later in its `ports` (5.9): behind a port of 0 come those to spare. An initiator puts no
+path on these, as a browser goes to one port of a site's. Where nothing that it sends arrives any
+more it asks for another session (5.8), at one of these and at the port it is at, each hello in
+the name of another site; the first that is answered takes the place of the old one.
+
+And the hello for each further path (8.6) may ask for a site of its own: the responder carries
+strangers that ask for one of them to that one (8.5).
 
 ## 9. Under TCP headers
 
@@ -1168,8 +1227,9 @@ passed on like the rest.
   loss u8 | rate u8 | via u8) | n u8 | n × node[8] | n u8 | runs[n] | signature`,
   label `tsubasa node record 1|`. The first list is where it is reached, bit 0 of `seen` set
   where that is only how others see it come, so that it hears what is sent there
-  once it has itself sent to who sends it, and bit 1 where it is an address on the
-  network behind its router; the second the nodes it has a
+  once it has itself sent to who sends it, bit 1 where it is an address on the
+  network behind its router, and bit 2 where its router shows it at another port to
+  each, of which this is one; the second the nodes it has a
   session with now, the round trip in tenths of a millisecond, the loss in
   255ths, the rate as 8 × log2 of kbit/s, 0 for what is not known, bit 0 of
   `via` set where the only way there is by another node; the third the nodes
@@ -1239,7 +1299,9 @@ heard from that one for a round trip.
 **Meeting.** A node that nobody can send to first goes to the others from one
 socket, at which it also answers. Each of them declares `seen from` (5.2). If
 they agree, that is in the node's record with bit 0 of `seen` set, and so is
-its IPv6 address with the same port. Two such nodes have their session by way of
+its IPv6 address with the same port. If they agree on the address alone, it is there with bit 2
+set as well: who has that address outside too is behind the same router, and goes to
+the one with bit 1. Two such nodes have their session by way of
 a third at first. While it is in use and they have no path with none between, the
 end that made it has a path from its socket to each place the other gives,
 and the other sends to each place the maker gives, at once and every ten
@@ -1255,8 +1317,34 @@ one, `node` the one it came from and bit 1 of `how` set: it has been passed on,
 and is not again. Bit 0 of `how` says that the datagram is for the end that made
 its session, not for the one that answered.
 
+**A client by way of another.** A client of one node may come to it by another, where it has a key that
+names the first. Its session with that other node is as with the first relay of a chain (bit 5): that
+carries the datagrams of a second session, which the client has with its own node. Each goes on a
+channel, `u16` and not 0, in one of two ways. One with a STREAM frame in it comes as a STREAM frame, the
+channel for its token: what is lost of those the two ends see to themselves. Any other
+comes as application data, the channel before it.
+
+The node hands each on in a VIA frame with bit 2 of `how` set, and bit 3 for what came as application data. In
+the place of `node` it has
+
+```
+number u32 | channel u16 | 0 u16
+```
+
+where `number`, not 0, is the node's own for this session of the client's. Such a frame goes to a node that
+announces bit 27, and from somebody else's machine, a guest, none is taken. The client's node takes the
+datagram as one that came, with nothing wrapped around it, from an address made of those two and of the node
+between. It answers in a VIA frame with the same in the place of `node`, bits 0 and 2 set, and bit 3 for
+all but its STREAM frames; and the node between gives that to the client on the channel, in the one way or
+the other.
+
+Where both nodes announced bit 17 a VIA frame with bit 3 goes as an inner frame of 5.12, and is
+repaired so. One that is longer than a datagram there, or that has no path with none between, goes
+as application data between the two nodes, whole and with its type byte: no IP packet
+begins with 0x12, nor a datagram of 5.13.
+
 **What two nodes open to one another.** Between nodes there are streams (bit 3)
-and nothing else: no DATA, and none of what repairs it. All that two have open is
+and nothing else of their own: no DATA but for the datagrams of those (5.13) and the above. All that two have open is
 on one stream connection, their **talk**, whichever of their sessions its packets
 go on and whichever node made that; either node opens streams on it, and the one
 with the lower ID numbers them as a client does. Its token is
@@ -1290,6 +1378,7 @@ What a stream between nodes is opened to says what its opener wants:
 | `:` | which of those there are for the opener to have: a JSON array, each with its `port`, and as far as they are known the `program` that listens, what it `speaks` (`http`, `https`, `ssh`, `smb`, `rdp`, `vnc`) and the `title` of its page. The node closes the stream behind it |
 | `address:port` on a network the node's certificate has behind it | that, opened by the node |
 | any other `host:port` | the same, of a node with rights bit 1; not on a private network |
+| `dns:address:port/name:port` | the same, by what the resolver at that address says of the name; of a node that announces bit 23 |
 | `tsubasa:` | HTTP/1.1 with the node's control interface |
 | `ip:` | IPv4 packets of neither TCP nor UDP, whole, one in a datagram, under the addresses inside |
 

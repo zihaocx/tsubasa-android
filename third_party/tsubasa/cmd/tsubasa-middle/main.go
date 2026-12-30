@@ -60,7 +60,7 @@ func main() {
 	ccOn := flag.Bool("cc", false, "EXPERIMENTAL: pace datagrams at each segment's measured rate (see docs/how-it-works.md)")
 	obfsOn := flag.Bool("obfs", false, "wrap the wire to the next hop in PSK-keyed obfuscation (one older than 312.25 has to be given it too); who comes from downstream is answered in what it has")
 	look := flag.String("look", "", "how the wire to the next hop looks to someone watching it: empty, as -obfs says; quic, a session opens as a browser's QUIC handshake and every packet after is a QUIC short-header packet, in the obfuscation's place. The handshake's datagrams are 1250 bytes, so the path must carry those. A hop older than 312.25 has to be given it too. Who comes from downstream is answered in the look it has")
-	lookName := flag.String("look-name", "", "with -look quic: the server name this node's handshake to the next hop asks for")
+	lookName := flag.String("look-name", "", "with -look quic: the name of the site this node's handshake to the next hop asks for. Empty: one is chosen, and another where a network on the way cuts that one off")
 	lookSite := flag.String("look-site", "", "the real site, host:port, that who comes and is no client is carried to, so that whoever probes the port talks to that site: over UDP, as for HTTP/3, where he is sent at most three times what he sent, and over TCP where this server listens there too (-transport auto or faketcp). A site on this machine that would want the same port can listen on another and be given here. Empty: the site the clients' looks ask for, once one has, at port 443")
 	obfsPrefix := flag.String("obfs-prefix", "", "what a datagram begins with under the obfuscation: none, or tls, as a TLS record does. Left out it is what suits the wire: nothing over UDP, and a TLS record's header under TCP headers. The other end reads either")
 	paths := flag.Int("paths", 1, "towards the next hop: sockets to open to the server, each a path of the one session with a source port of its own. Routers send different source ports over different links, which lose differently: each end measures every path and sends on those that lose least. 1 = one path")
@@ -147,7 +147,7 @@ func main() {
 		PSK: crypto.DerivePSK(downPw),
 		Win: win, MaxWire: *mtu, Policy: pol,
 		Idle: *idle, FEC: fec, CC: *ccOn, Workers: *workers, Obfs: *obfsOn, ObfsPrefix: *obfsPrefix,
-		Look: *look, LookTarget: *lookSite,
+		LookTarget:  *lookSite, // and no Look: a client is answered in the one it has
 		Transport:   *transport,
 		Reorder:     *reorder,
 		ReorderHold: *reorderHold, ReorderDepth: *reorderDepth,
@@ -195,7 +195,9 @@ func main() {
 		m.SetKeepalive(*keepalive)
 		log.Printf("tsubasa-middle [%s]: %s <- downstream | upstream [%s] -> %v | window IPtot %s (wire [%d,%d]) | fec=%v | cc=%v | mtu %d",
 			*transport, conn.LocalAddr(), up, nexts, *window, win.Lo, win.Hi, *fecOn, *ccOn, *mtu)
-		relay.WarnPackets("tsubasa-middle", "for every client that has this relay for its server", "name the server behind the chain at the client (via= in the link of a yamabiko node), and -carry-listen at that server")
+		m.Plain = func() {
+			relay.WarnPackets("tsubasa-middle", "a client has this relay for its server", "name the server behind the chain at the client (via= in the link of a yamabiko node), and -carry-listen at that server")
+		}
 		return m.Run(ctx)
 	}
 	if err := serve(); err != nil && !errors.Is(err, context.Canceled) {

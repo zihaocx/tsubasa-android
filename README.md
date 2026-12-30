@@ -4,7 +4,7 @@
 
 一个独立的 Android VPN 客户端，使用 [tsubasa](https://github.com/AFK-in-RL/tsubasa) 的 UDP FEC 隧道作为传输层；配套 VPS 一键脚本会安装服务端并生成 `tsubasa://` 链接，App 里粘贴或直接打开链接即可导入。
 
-当前为 **MVP**：非 root、Android 客户端 UDP transport、FEC、混淆、全流量 VPN；VPS 服务端默认开启 `-transport auto`（UDP + fake-TCP），PC 端可用 `faketcp-auto` 链接。服务端启用 `-streams` 时，Android 端用 gVisor 用户态 TCP 栈把 TCP 连接转成 tsubasa streams，UDP/ICMP 仍走 packet 模式；协议实现来自 vendored 的 tsubasa `v313.05`（wire protocol 2）。
+当前为 **MVP**：非 root、Android 客户端 UDP transport、FEC、混淆、全流量 VPN；VPS 服务端默认开启 `-transport auto`（UDP + fake-TCP），PC 端可用 `faketcp-auto` 链接。服务端启用 `-streams` 时，Android 端用 gVisor 用户态 TCP 栈把 TCP 连接转成 tsubasa streams，UDP/ICMP 仍走 packet 模式；协议实现来自 vendored 的 tsubasa `v313.71`（wire protocol 2）。
 
 ## 品牌资源
 
@@ -14,11 +14,11 @@
 
 ## 下载 APK
 
-- **当前版本：1.0.18（versionCode 31047）**
-- 仓库内直接下载：[Tsubasa-1.0.18-arm64-release.apk](Tsubasa-1.0.18-arm64-release.apk)
-- GitHub Release：[v1.0.18](https://github.com/zihaocx/tsubasa-android/releases/tag/v1.0.18)
+- **当前版本：1.0.19（versionCode 31048）**
+- 仓库内直接下载：[Tsubasa-1.0.19-arm64-release.apk](Tsubasa-1.0.19-arm64-release.apk)
+- GitHub Release：[v1.0.19](https://github.com/zihaocx/tsubasa-android/releases/tag/v1.0.19)
 - 平台：Android 8.0+，arm64-v8a
-- 签名：Release 构建，沿用既有安装证书（SHA-256 `d1473787e7377671928da503f7fa7464dda74e3fb0c3147098f41afd78873004`）；APK SHA-256：`6863ea502063cf02752aee9a3ce9d569df639255f28e7132370f9fc9cbce25f7`
+- 签名：Release 构建，沿用既有安装证书（SHA-256 `d1473787e7377671928da503f7fa7464dda74e3fb0c3147098f41afd78873004`）；APK SHA-256：`39cd680c990eb1d146a9d0ca4c8d374c50db20d8a8f130b269c4b45290bcb2e5`
 
 
 ## 目录
@@ -72,7 +72,7 @@ curl -fsSL https://raw.githubusercontent.com/zihaocx/tsubasa-android/main/server
 
 脚本会：
 
-1. 下载固定版本 `tsubasa-313.05-linux-<arch>.tar.gz` 并用官方 `SHA256SUMS-313.05` 校验；
+1. 下载固定版本 `tsubasa-313.71-linux-<arch>.tar.gz` 并用官方 `SHA256SUMS-313.71` 校验；
 2. 安装 `/usr/local/bin/tsubasa-tun`、`/usr/local/bin/tsubasa-vps`，并写入 `/etc/tsubasa/tun.env`（600）和 `/etc/tsubasa/install-state.json`（600）；
 3. 写入 `/etc/systemd/system/tsubasa-tun.service`，使用 `-gateway`（自动配置 IP 转发/NAT）；
 4. 放行常见防火墙（ufw/firewalld）的 UDP 端口或端口跳跃范围；开启 fake-TCP 时同时放行 TCP，云安全组也需放行 UDP+TCP；
@@ -99,7 +99,7 @@ sudo tsubasa-vps upgrade
 默认查询官方最新稳定核心并原地升级；也可以固定版本或强制重装：
 
 ```bash
-sudo tsubasa-vps upgrade --version 313.05
+sudo tsubasa-vps upgrade --version 313.71
 sudo tsubasa-vps upgrade --latest
 sudo tsubasa-vps upgrade --force
 ```
@@ -166,7 +166,7 @@ curl -fsSL https://raw.githubusercontent.com/zihaocx/tsubasa-android/main/server
 
 ## 服务端核心
 
-VPS 安装脚本固定下载 tsubasa `313.05`，生成的 `tsubasa://` 链接会携带 `serverCore` 字段。设置 → 版本信息会显示服务端核心；旧链接没有该字段时显示“未知（旧链接）”，服务端与客户端核心不一致时会给出提示。
+VPS 安装脚本固定下载 tsubasa `313.71`，生成的 `tsubasa://` 链接会携带 `serverCore` 字段。设置 → 版本信息会显示服务端核心；旧链接没有该字段时显示“未知（旧链接）”，服务端与客户端核心不一致时会给出提示。
 
 ## IPv6 与线路参数
 
@@ -189,9 +189,9 @@ App 默认进入“运行”页，使用大面积留白和卡片展示：公网�
 
 为了支持这些指标，Go 引擎统计新增 `sent`、`maxWire`、`jitterMs`，并保留 `recovered`、`paths` 等字段。应用从 peer sent 与 delivered 计算应用层丢包，从 recovered 与丢包前后计数计算 FEC 补回率；无法获得的数据显示 `—`，不伪造数值。
 
-## 核心 313.05 升级
+## 核心 313.71 升级
 
-App 内置核心与 VPS 脚本已同步到 tsubasa **313.05**。313.05 保持 310/312 协议兼容，带来服务端在线更新、连接存活时间、防火墙 UDP 回包、mesh 组网等新能力；我们继续使用 UDP + QUIC look，服务端脚本不再依赖显式 `-obfs`/`-look`，并保留可选 `--multi`（多设备需各自使用不同的 `tunAddr`）。
+App 内置核心与 VPS 脚本已同步到 tsubasa **313.71**。313.71 保持 310/312/313 协议兼容，包含 313.70 的安全修复、313.33 的 QUIC look/内存与路由修复、313.43 的首个站点连接加速，以及 313.71 的等待丢包内存优化。Android 仍使用 UDP + QUIC look，服务端默认 `-transport auto`（UDP + fake-TCP），并保留可选 `--multi`。
 
 ## P2：QUIC 伪装、链路质量与省电
 

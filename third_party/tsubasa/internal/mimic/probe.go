@@ -30,11 +30,13 @@ const amplificationFactor = 3
 
 // The relay's defaults. A flow with no datagram either way for probeIdle ends;
 // there are at most probeMaxFlows at once; a flow holds at most probeMaxHeld bytes
-// that are waiting for room.
+// that are waiting for room, and a buffer for one datagram of the site's, which has
+// come over a path of some 1500 bytes.
 const (
-	probeIdle     = 30 * time.Second
-	probeMaxFlows = 1024
-	probeMaxHeld  = 64 << 10
+	probeIdle        = 30 * time.Second
+	probeMaxFlows    = 1024
+	probeMaxHeld     = 64 << 10
+	probeMaxDatagram = 2048
 	// probeMaxReadErrors is how many errors in a row a flow's socket may report
 	// before the flow ends.
 	probeMaxReadErrors = 16
@@ -42,6 +44,9 @@ const (
 
 // ErrTooManyProbes is a new prober the relay has no flow left for.
 var ErrTooManyProbes = errors.New("mimic: the probe relay has as many flows as it allows")
+
+// ErrNoSite is a new prober with no site for him.
+var ErrNoSite = errors.New("mimic: no site to carry a prober to")
 
 // ErrProbeRelayClosed is a datagram offered to a relay that has been closed.
 var ErrProbeRelayClosed = errors.New("mimic: the probe relay is closed")
@@ -90,14 +95,13 @@ type ProbeConn interface {
 	Close() error
 }
 
-// ProbeRelayConfig says where flights go and how the relay reaches the network.
+// ProbeRelayConfig says how the relay reaches the network.
 type ProbeRelayConfig struct {
-	Target   netip.AddrPort                                 // the real site; the relay sends nowhere else
-	Send     func(to netip.AddrPort, b []byte) error        // the server's own socket, towards a prober
-	Dial     func(target netip.AddrPort) (ProbeConn, error) // nil: a UDP socket
-	Idle     time.Duration                                  // a flow with no datagram either way for this long ends; zero is probeIdle
-	MaxFlows int                                            // flows at once; zero is probeMaxFlows
-	Now      func() time.Time                               // nil is time.Now
+	Send     func(to netip.AddrPort, b []byte) error      // the server's own socket, towards a prober
+	Dial     func(site netip.AddrPort) (ProbeConn, error) // nil: a UDP socket
+	Idle     time.Duration                                // a flow with no datagram either way for this long ends; zero is probeIdle
+	MaxFlows int                                          // flows at once; zero is probeMaxFlows
+	Now      func() time.Time                             // nil is time.Now
 }
 
 // ProbeRelayStats counts what a relay has done.
@@ -112,8 +116,9 @@ type ProbeRelayStats struct {
 	SiteErrors int    // datagrams to or from the site that the network refused: each is lost, its flow goes on
 }
 
-// ProbeRelay carries the flights a server does not answer to the real site, with
-// one flow (and one socket to the site) per prober.
+// ProbeRelay carries the flights a server does not answer to a real site, with
+// one flow (and one socket to the site) per prober. A server has one for all the
+// sites it stands for: what flows take is the server's.
 type ProbeRelay struct {
 	cfg    ProbeRelayConfig
 	mu     sync.Mutex
@@ -217,12 +222,12 @@ func (f *probeFlow) fromSite(b []byte) {
 // NewProbeRelay makes a relay, with the configuration's zero fields given their
 // defaults.
 func NewProbeRelay(cfg ProbeRelayConfig) (*ProbeRelay, error) {
-	if !cfg.Target.IsValid() || cfg.Send == nil {
-		return nil, errors.New("mimic: a probe relay needs a target and a send")
+	if cfg.Send == nil {
+		return nil, errors.New("mimic: a probe relay needs a send")
 	}
 	if cfg.Dial == nil {
-		cfg.Dial = func(target netip.AddrPort) (ProbeConn, error) {
-			return net.DialUDP("udp", nil, net.UDPAddrFromAddrPort(target))
+		cfg.Dial = func(site netip.AddrPort) (ProbeConn, error) {
+			return net.DialUDP("udp", nil, net.UDPAddrFromAddrPort(site))
 		}
 	}
 	if cfg.Idle <= 0 {
@@ -238,12 +243,12 @@ func NewProbeRelay(cfg ProbeRelayConfig) (*ProbeRelay, error) {
 }
 
 // Forward takes a datagram from a prober, at from, that the server did not
-// answer, and carries it to the site. What the site sends back reaches the prober
-// within the limit; the rest waits, and goes out when the prober's own datagrams
-// make room for it.
-func (r *ProbeRelay) Forward(from netip.AddrPort, b []byte) error {
+// answer, and carries it to the site he is talking to, which for a new one is
+// site. What it sends back reaches the prober within the limit; the rest waits,
+// and goes out when the prober's own datagrams make room for it.
+func (r *ProbeRelay) Forward(from, site netip.AddrPort, b []byte) error {
 	r.mu.Lock()
-	f, err := r.flowLocked(from)
+	f, err := r.flowLocked(from, site)
 	if err != nil {
 		r.mu.Unlock()
 		return err
@@ -273,7 +278,7 @@ func (r *ProbeRelay) Forward(from netip.AddrPort, b []byte) error {
 
 // read carries what the site sends on one flow to its prober, within the limit.
 func (r *ProbeRelay) read(f *probeFlow) {
-	buf := make([]byte, 65535)
+	buf := make([]byte, probeMaxDatagram)
 	errs := 0
 	for {
 		n, err := f.conn.Read(buf)
@@ -355,14 +360,17 @@ func (r *ProbeRelay) deliver(to netip.AddrPort, ds [][]byte) {
 	}
 }
 
-// flowLocked is the flow of a prober: the one open, or one opened now if there is
-// room for it.
-func (r *ProbeRelay) flowLocked(from netip.AddrPort) (*probeFlow, error) {
+// flowLocked is the flow of a prober: the one open, or one opened now to site if
+// there is room for it.
+func (r *ProbeRelay) flowLocked(from, site netip.AddrPort) (*probeFlow, error) {
 	if r.closed {
 		return nil, ErrProbeRelayClosed
 	}
 	if f, ok := r.flows[from]; ok {
 		return f, nil
+	}
+	if !site.IsValid() {
+		return nil, ErrNoSite
 	}
 	if len(r.flows) >= r.cfg.MaxFlows {
 		r.sweepLocked()
@@ -371,7 +379,7 @@ func (r *ProbeRelay) flowLocked(from netip.AddrPort) (*probeFlow, error) {
 		r.stats.Refused++
 		return nil, ErrTooManyProbes
 	}
-	conn, err := r.cfg.Dial(r.cfg.Target)
+	conn, err := r.cfg.Dial(site)
 	if err != nil {
 		return nil, err
 	}

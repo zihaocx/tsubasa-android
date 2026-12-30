@@ -128,6 +128,7 @@ type Ack struct {
 type Sample struct {
 	RTT   time.Duration // round trip of the reported packet, the receiver's hold taken out; 0 if it was not tracked
 	Queue time.Duration // queueing delay on the way to the receiver, valid when RTT is
+	Bytes int           // how long the reported packet was, which has arrived
 	// Vanished is a length, about, of which nothing sent arrives any more while others
 	// do; 0: there is none, or it has been said.
 	Vanished int
@@ -438,6 +439,9 @@ func (e *Estimator) OnAck(a Ack, now time.Time) Sample {
 	var rs rateSample
 	r := e.rate
 	si := e.sentAt(a.Ctr)
+	if si != nil {
+		sample.Bytes = int(si.bytes)
+	}
 	if si != nil && (si.told || a.Hold >= maxHold) {
 		si = nil // a report of the same packet again measures nothing new, nor one held for longer than it can say
 	}
@@ -644,7 +648,7 @@ func (e *Estimator) span(a Ack) (own float64, tooLong uint64) {
 			kinds = append(kinds, k)
 		}
 	}
-	lost, lostBytes := -1, bytes-int(a.Bytes-e.last.Bytes)
+	lost, lostBytes := -1, bytes-int(min(a.Bytes-e.last.Bytes, 1<<30)) // a peer may say any number: no span has so many
 	switch {
 	case known != sent || owed != 0:
 	case got <= sent:

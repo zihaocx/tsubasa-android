@@ -24,14 +24,14 @@ type kernel struct {
 	// group, where not 0, says the kernel adds every source into one, two or
 	// group destinations at once, over whole runs of 64 bytes (sumRuns).
 	group int
-	// lone says that pays for a single source as well.
-	lone bool
+	// one says that pays for a single destination as well, and lone for a single source.
+	one, lone bool
 	// coeffs says coeffsWide makes coefficients (fillCoeffsMixed).
 	coeffs bool
-	// many, where there is one, is what sumRuns has add from sources and more
-	// into three destinations (amx_arm64.go).
-	many func(dsts, srcs, coeffs [][]byte, at, n int)
-	from int
+	// few and from are arm64's: fewer sources than few are added one by one
+	// (sumPMULL), and from from on, where it is not 0, they are added into three
+	// destinations by AMX (sumRuns).
+	few, from int
 }
 
 // best is the kernel in use: the first usable one of this architecture's, or

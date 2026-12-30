@@ -131,37 +131,41 @@ func (c *Client) underTCPStep(l *link.Link, mw *multiWire, aw *autoWire, in auto
 		} else if in.lossy {
 			why = "UDP loses"
 		}
-		c.cfg.logf("transport auto: %s: seeing whether fake-TCP gets through", why)
+		c.cfg().logf("transport auto: %s: seeing whether fake-TCP gets through", why)
 		if !in.probeUp {
-			go c.openUnderTCP(l, mw)
+			say := c.cfg().notef // what was asked for is not to be had
+			if in.silent || c.cfg().further != nil {
+				say = c.cfg().logf // nothing is, or it is a node, and many of those listen for none
+			}
+			go c.openUnderTCP(l, mw, say)
 		}
 	case actToFakeTCP, actToUDP:
 		switch {
 		case phase == autoTrial && aw.phase == autoConfirm:
-			c.cfg.logf("transport auto: %s delivered more than %s had: back on %s for a moment, to see it deliver less again", name[was], name[!was], name[!was])
+			c.cfg().logf("transport auto: %s delivered more than %s had: back on %s for a moment, to see it deliver less again", name[was], name[!was], name[!was])
 		case phase == autoTrial:
-			c.cfg.logf("transport auto: %s delivered no more than %s: back on %s", name[was], name[!was], name[!was])
+			c.cfg().logf("transport auto: %s delivered no more than %s: back on %s", name[was], name[!was], name[!was])
 		case phase == autoConfirm:
-			c.cfg.notef("transport auto: %s delivers more than %s: the traffic goes on it", name[!was], name[was])
+			c.cfg().notef("transport auto: %s delivers more than %s: the traffic goes on it", name[!was], name[was])
 		case aw.phase == autoTrial:
-			c.cfg.logf("transport auto: on %s for a while, to see what it delivers", name[!was])
+			c.cfg().logf("transport auto: on %s for a while, to see what it delivers", name[!was])
 		case in.back && !in.silent:
-			c.cfg.notef("transport auto: UDP answers again: the traffic goes on it")
+			c.cfg().notef("transport auto: UDP answers again: the traffic goes on it")
 		default:
-			c.cfg.notef("transport auto: %s answers nothing: the traffic goes on %s", name[was], name[!was])
+			c.cfg().notef("transport auto: %s answers nothing: the traffic goes on %s", name[was], name[!was])
 		}
 		l.Alone(act == actToFakeTCP)
 		c.tellCarry(l, mw, link.CarryAlone, act == actToFakeTCP)
 	case actNone:
 		if phase == autoConfirm && aw.phase == autoSteady {
-			c.cfg.logf("transport auto: %s delivers as much now as %s did: it was the traffic, and it stays on %s", name[was], name[!was], name[was])
+			c.cfg().logf("transport auto: %s delivers as much now as %s did: it was the traffic, and it stays on %s", name[was], name[!was], name[was])
 		}
 	}
 }
 
 // openUnderTCP gives the session its path under TCP headers, or that path a
 // flow anew where it has one that died.
-func (c *Client) openUnderTCP(l *link.Link, mw *multiWire) {
+func (c *Client) openUnderTCP(l *link.Link, mw *multiWire, say func(string, ...any)) {
 	to := c.tcpAddr(c.currentServer())
 	if to == nil {
 		return
@@ -176,6 +180,6 @@ func (c *Client) openUnderTCP(l *link.Link, mw *multiWire) {
 	c.size(l, mw, true)
 	if err := c.drawFlow(l, mw, path, placeAt(to), true); err != nil {
 		l.NoneApart() // the next to have its number may be a flow over UDP
-		c.cfg.logf("transport auto: path %d: %v", path, err)
+		say("transport auto: %v", err)
 	}
 }

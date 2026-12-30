@@ -37,7 +37,7 @@ type Node struct {
 	Transport  string `json:"transport"`   // "udp" (default), "faketcp", or "faketcp-auto"
 	Obfs       bool   `json:"obfs"`        // outer obfuscation on
 	ObfsPrefix string `json:"obfs_prefix"` // "tls": it is on; "none": off
-	SNI        string `json:"sni"`         // the server name the look asks for
+	SNI        string `json:"sni"`         // the server name the look asks for; "": the client chooses
 	Look       string `json:"look"`        // "", "quic" (over UDP) or "tls" (under TCP headers): the browser's handshake a session opens as, in the obfuscation's place
 	// Hello is "browser" where the server takes the look's hello as a browser makes it, one later
 	// than 312.25: nothing else then has to be sent to find that out.
@@ -135,8 +135,6 @@ func ParseURI(s string) (Node, error) {
 		// meant would dial the wrong thing.
 		transports := map[string][]string{"quic": {"udp", "faketcp-auto"}, "tls": {"faketcp"}}[n.Look]
 		switch {
-		case n.SNI == "":
-			return Node{}, fmt.Errorf("subscribe: look=%s needs sni, the server name to ask for", n.Look)
 		case !slices.Contains(transports, n.Transport):
 			return Node{}, fmt.Errorf("subscribe: look=%s is for the transports %v, not %q", n.Look, transports, n.Transport)
 		case n.Obfs:

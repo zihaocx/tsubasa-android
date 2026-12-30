@@ -45,6 +45,14 @@ func (c Config) within(mtu int) Config {
 	return c
 }
 
+// MostUp is how long the datagrams are at the most that a client of c sends (link.Short).
+func (c Config) MostUp() int {
+	if most := mimic.DefaultShape.Datagram; c.lookQUIC() && (c.MaxWire == 0 || c.MaxWire > most) {
+		return most
+	}
+	return c.MaxWire
+}
+
 // ipv6More is how much longer an IP header is over IPv6. A datagram is as much shorter
 // there. As long as over IPv4 it came to the 1500 bytes of an Ethernet frame, and a line
 // that goes over PPPoE, as many at home do, passes 1492: nothing of full length arrived
@@ -77,7 +85,7 @@ func (c Config) on(underTCP bool) Config {
 // headers while a path is under them.
 func (c *Client) size(l *link.Link, tun wireConn, underTCP bool) {
 	c.mu.Lock()
-	win, most := c.cfg.Win, c.cfg.within(c.mtu).MaxWire
+	win, most := c.cfg().Win, c.cfg().within(c.mtu).MaxWire
 	if c.shorter {
 		most -= ipv6More
 	}
@@ -89,7 +97,7 @@ func (c *Client) size(l *link.Link, tun wireConn, underTCP bool) {
 		most -= fakeTCPWireOverhead
 	}
 	if err := l.SetWindow(win, most); err != nil {
-		c.cfg.logf("self-shape rejected: %v", err)
+		c.cfg().logf("self-shape rejected: %v", err)
 	}
 	if tun != nil {
 		tellTo(tun, l.EncodeShapeCfg(win, most))

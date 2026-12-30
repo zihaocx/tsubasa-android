@@ -125,7 +125,7 @@ func (b *Block) Repairs(r0, n int) []Repair {
 	}
 	reps, buf := b.reps[:n], b.buf
 	dsts, cs := b.rows[:n:n], b.rows[n:2*n]
-	coeffs := scratch(n * b.k)
+	coeffs := scratch(forCoeffs, n*b.k)
 	defer coeffs.release()
 	for i := range reps {
 		seed := RepairSeed(0, r0+i)

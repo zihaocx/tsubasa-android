@@ -13,6 +13,255 @@ What two ends of a tunnel settle in the handshake is still the **wire
 protocol version** and what each can do; `-version` on any command prints
 the release and that version both.
 
+## 313.71 — 2026-12-29
+
+It works with any 310, 312 or 313 at the other end. **A server of up to 313.43 should be updated**: whoever has a
+password of it can stop it.
+
+- **A connection that waits for a lost packet takes less memory**, at a server and at a client. What is
+  known of the packets behind the gap is kept in blocks of 64, and one of which all has come costs next to nothing.
+  It was a single table, copied to one of twice the size whenever it was full: megabytes in one step, for one connection.
+
+## 313.70 — 2026-12-29
+
+It works with any 310, 312 or 313 at the other end. **Update the servers**: up to 313.43 whoever has a password of one
+can stop it. That and two more are under Fixed.
+
+### Added
+
+- **A client comes to one server by another, which can read none of it** (`to = "rome"` in `-peers`, on two servers of
+  one `-mesh` network): somebody who is no machine of yours, with a password at each. What they send, sealed for
+  `rome`, is handed on as it came, streams are repaired end to end, and what they have open goes on when either
+  server begins anew. No `tsubasa-middle` or `-carry-listen` is needed for it. `-link` with `-via-password`, at
+  `rome`, prints the link; their yamabiko may be any that takes `via=`.
+- **Fake-TCP from a Mac** (`-transport faketcp` or `auto` on `tsubasa-client` and `tsubasa-tun`), over IPv4
+  and IPv6: as root, with no driver and no rule of the system's firewall. What comes is read by a
+  capture (BPF), and a socket that only has the port keeps the system's TCP from answering it. Run on
+  macOS 15 and 26, against a server that is played on the same machine; not yet over a line.
+
+### Faster
+
+- **What is relayed goes two to three times as fast where the processor was the limit**, by a machine as above and by
+  `tsubasa-middle` for links with `via=`: dozens of datagrams are handed on in one call. By a host with one
+  processor for it a download went from 328 to 888 Mbit/s and an upload from 264 to 624, and a gigabyte down
+  took 7.9 s of that processor in place of 16.2. With a client of 313.43 it is 445 down.
+- **A client uploads at 2 to 3 times the speed where the processor was the limit**, and at half the
+  processor's time (`-streams`; Linux and Windows): dozens of datagrams go in one call of the system,
+  where each had one of its own. A PC with Windows, both ends on it: 982 → 2,923 Mbit/s. A Linux client,
+  40 ms from the server: 725 → 1,965. **A server on Windows sends that way too**: 914 → 2,747 Mbit/s for
+  a download. The first of it is asked after, since a network card or a filter that does not know of
+  such calls loses what they send and says nothing: the peer says whether it came, and if it did not
+  everything goes as before. The peer is to be of 313.05 or later.
+- **A session begins in one round trip more often where much is lost**, with a server met before from the same
+  network. Its handshake goes in 18 datagrams of half a kilobyte, any three of which do, where it
+  was 36 of a quarter, of which eight to ten had to come: as many bytes in all. Simulated, with half of all lost
+  each way: in 90 of a hundred beginnings where it was in 62, and one in ten takes 0.19 s where it
+  took 0.33. Without a look, over UDP; both ends are to be new.
+- **What tells a sender how its packets arrive is 20 bytes shorter**, of about a hundred that go to say it, over
+  every transport. It leaves more room where the way up is narrow. Simulated, small requests beside
+  a download, the slowest tenth of them: with 100 Mbit/s down and 1 up 99 → 78 ms, with 1000 and 10
+  48 → 39. Both ends are to be new.
+- **Repairs take a router's ARM processor about half the time**: many packets are added up at once there
+  too, where only those with the SHA-3 instructions did that (Apple's, and servers' of late). On a
+  Cortex-A53 (MT7981B) four repairs of 64 packets take 143 µs where they took 266, and with both ends on
+  that router a line of 80 Mbit/s that loses 40 % carries 35 Mbit/s where it carried 25. Each such
+  processor times both ways when the program starts, and goes by the faster. (By aborkun, pull request 68,
+  whose measurement this is.)
+- **And an x86 processor without AVX2 half to two thirds of the time**, by the same means: those of before 2013, and
+  small ones such as the N5105. With both ends on a Xeon E5-2697 v2, a line of 200 Mbit/s that loses 40 %
+  carries 91 Mbit/s where it carried 80, at a fifth less of the processor. (By aborkun, pull request 75, whose
+  measurement this is.)
+- **A Mac uses its matrix unit from as many packets on as it should.** That is timed when the program
+  starts, and could come out so that the unit was not used at all until the next start.
+- **A repair of a few packets takes a tenth to a quarter less on ARM**, and about a tenth less on x86:
+  nothing is put on the heap for it. (By aborkun, pull request 67.)
+- **A packet is sealed in 2 to 11 % less time**, with nothing put on the heap to plan it, and one that comes by
+  one of several paths is read with an allocation less. A repair among packets of several lengths takes
+  10 to 15 % less with AVX2. (By aborkun, pull requests 70 to 72.)
+- **A client takes a third less memory under load, and a server to which much is sent**: what comes behind a lost
+  packet is held once, where it was twice, a stripe is let go of as soon as it is here, and a datagram that waits
+  has 2 kB, where it had 64. As fast as before, or a little faster.
+
+### Changed
+
+- **`tsubasa-middle` warns of packet mode when a client has it**, and not each time it starts. A relay is
+  not told the client's address in the tunnel any more.
+- **Under the QUIC look datagrams are as long as a browser's and a site's.** A client's were up to 1452
+  bytes, and a browser sends none longer than 1250, whatever the site: one packet gave a session away.
+  They are no longer than that now. A server's begin with a hundred or so of 1250 bytes and are as long as
+  the path takes from then on, as those of a site whose server finds out how long they may be. A page
+  is there as soon as before; an upload that fills its line goes 1 % slower.
+- **The sites that a client asks for under the look, if it is given none, are others**: 29 in place of 16, all
+  served by Akamai. Its machines stand in the networks of more than a thousand others, where those of
+  most of the sites before are in a few ranges that are published, and its datagrams come to be as long as
+  ours. Only the client needs to be new for it, and only the server for the lengths of its own.
+
+### Fixed
+
+- **A line that has lost all it is known of is repaired for** (`-fec`, what goes packet by packet; 313.05 to
+  313.43). When none of the packets that a report told of had come, as it may be with the first of a line that
+  loses most, no repairs went at all until some had. And of ways by other machines the fastest is
+  taken on a 32-bit processor too, where one is more than two seconds slower than another. (By aborkun,
+  pull requests 69 and 73.)
+- **A transfer whose UDP comes to be held back goes on over fake-TCP within seconds** (`-transport auto`
+  at both ends). The client had found by then that fake-TCP was no faster, and did not try it again for ten
+  minutes; and that trial could be lost to what UDP had given before. A download at 283 Mbit/s whose UDP was
+  held to 20 in its tenth minute stayed at that for twelve more, and one held in its fourth for eight. It is
+  at 279 after ten seconds now. Only the client needs to be new.
+- **A client that is to have fake-TCP and cannot says why** (`-transport auto`), and not under `-v` alone: a
+  server that is not run with `-transport auto` too, as a rule.
+- **`tsubasa-middle` starts with UDP towards its clients and the TLS look towards the next hop**, which it held against
+  its own port.
+- **A server on a host without `nft` begins at once** (`-gateway` with `-mesh`). For each machine of its
+  network it had iptables put in some 130 rules, one at a time, for ports that lead nowhere without nft:
+  with eight machines a small host was at that for half a minute. It is three rules now.
+- **On Windows with one processor a change of the network does not end a client or a machine of a network**
+  (`checkdead: runnable g`). The system says it from several threads at once, which Go took for a deadlock.
+- **`-check` says no to more of what would not start** (`tsubasa-tun`): a client that has no server, or one
+  whose name leads nowhere, and a `-tun-mtu` that no adapter has. A server that is told to begin again
+  with other settings asks it before it gives up those that it runs with.
+- **A server whose clients have the TLS look takes chains as well** (`-look tls` with `-carry-listen`). The
+  chain's last hop is of UDP, where there is no such look: it did not begin, and only a line in the log
+  said so. (Both found by TomorrowX6 in pull request 66.)
+- **A server is not stopped by one datagram, or by what a client reports** (312.25 to 313.43). Whoever had a
+  password of the server could stop it either way: with one short datagram, under the obfuscation, or
+  with a report that more bytes had come than there are. Without a password the first took a guess, one
+  in 2^32 for each session under the obfuscation. A client was stopped by its server's report the same
+  way. Update the servers.
+- **The clients of a server that go out at another machine (`-out`) have the internet there, and no more.**
+  What their streams asked for went to that machine as it stood, and it took that for the server's own
+  asking. With the rights of a `server` a client had the stream of the two machines' pings by it; where
+  the server may `open` or `manage` the other, its ports, what is behind it and its control
+  interface. Now what is not on the internet is the server's own to answer, as without `-out`; and
+  a machine gives what is behind it by the address alone, for a name leads to the internet. 313.05 to
+  313.43: update the server that has `-out`.
+- **A fake-TCP server keeps nothing of segments that are of no connection** (Linux, `-transport faketcp` or
+  `auto`; 313.05 to 313.43). It held each for five minutes, however many came, and called the site that
+  strangers are carried to for it; and such segments can be sent by anybody, as from any address.
+- **A server that takes chains and is a machine of a network** (`-carry-listen` with `-mesh`) is not stopped
+  by a session under a machine's key that comes by a chain, and a client that a reload has put out is
+  out there too when that server was made after it. (These four found by aborkun.)
+
+## 313.43 — 2026-12-28
+
+It works with any 310, 312 or 313 at the other end. The first point is for two ends of this version.
+
+### Faster
+
+- **A client can have a site's connection opened before it knows the site's address** (`-streams`).
+  It says which resolver it has asked, and for what name; the server asks the same there and connects,
+  while the client's own answer is still on its way: a round trip sooner. The server's own resolver is
+  not asked, IPv6 is not used, and where the name has no address on the internet nothing is connected
+  to. yamabiko does so for each name that it does not know yet, once both are of this version.
+- **A page behind something small goes at once** (streams). What follows a rest goes as fast as the
+  path is known to pass, but not where anything was on its way already: the end of another stream or an
+  answer about a name, 60 bytes and a few milliseconds ahead of it. Then a page of 100 kB took 14 ms
+  behind its first byte where the line needs 6 (200 Mbit/s, 100 ms there and back).
+
+### Fixed
+
+- **What is opened to another node the moment one has joined goes through.** Now and then it
+  was cut off once: what was said on the session that the invitation had made was taken for the node's
+  own.
+- **A server's rules go in again after a firewall that empties its chains is loaded anew**, as OpenWrt's
+  does: its port was shut to new clients, and with `-gateway` nothing was forwarded, until it was started again.
+- **A service on a Linux client is reached from outside while all its traffic goes into the tunnel**
+  (`-routes`): SSH, say. The answers went into the tunnel too, and got nowhere. (It needs nft.)
+
+## 313.34 — 2026-12-28
+
+A mend of 313.33, for a client that reaches its server by a route made for that. It works with any
+310, 312 or 313 at the other end.
+
+### Fixed
+
+- **A server that has a route of its own is reached by it again**, by the second of two lines say
+  (`-routes`, and yamabiko's adapter). 313.33 took such a route for one by which a network leads
+  traffic around the tunnel, and removed it: nothing got through at all. (On Windows such routes were
+  left alone.)
+
+### Faster
+
+- **Losses in bursts take less of the processor.** How much is still on its way was counted packet by
+  packet at each report, over all the repairs that a burst had called for. It is looked up now, in 5 ns
+  and not 60 to 1000. Where a fifth of the packets go in bursts both ends together take some 17 %
+  less. (By PatchouliTC, pull request 62, whose measurement that is.)
+
+## 313.33 — 2026-12-28
+
+The QUIC look goes on where a network cuts its site's name off, a download and an upload are
+out of each other's way, and holes that other VPNs were known for are closed in this one. It is
+of the generation of 310 and works with any 310, 312 or 313 at the other end; for what is new,
+upgrade both.
+
+### When you update
+
+- **`-client-to-client`: a yamabiko that the other clients are to reach needs `let-in = true`** in its
+  config, once it is of this release too. It lets in what answers it now, and nothing that begins.
+- **What a program asks by `-control` at an address and port** is `GET /v1/users`, `GET /v1/flows` and
+  `POST /v1/reload`, as up to 312.25. What 313.05 had there besides is had by `-control unix:PATH`.
+
+### Added
+
+- **The QUIC look chooses its site, and leaves one that a network cuts off** (`-look quic`). Some
+  networks read the name in a connection's first packet, and behind one that they do not let through
+  drop what the client sends to that port for three minutes: all of the tunnel stood still. Now the
+  client goes on at another port of the server, in another name: 0.4 to 1.7 s later behind a rest, 1.3
+  to 2.6 s where a session has just begun. It does not ask for that name again for a day. `-look-name`
+  can be left out: the client then chooses among sixteen sites, by the password and the server's
+  address, and each of its paths asks for one of its own. The other port takes a server as new, on
+  Linux, that may change its host's nftables. With another the cut has to end by itself, and does not
+  come back.
+
+### Faster
+
+- **A download and an upload at once are out of each other's way.** The acknowledgements of the one
+  went on top of the other, which had all of the line, and queued; and the download took that queue
+  for its own and kept stopping to let it out. On a line of 300 and 20 Mbit/s and 30 ms what is asked
+  for beside them is there in 35 ms, not 63, and on one of 100 and 10 Mbit/s and 80 ms in 87, not
+  134. The download goes at 283 Mbit/s on the first, not 275, and where another machine uploads on the
+  same line at 277, not 262. A line with next to no way up has fewer acknowledgements to carry. Either
+  end has its part of this by itself.
+- **Many connections at once take less of the processor.** The stream layer looked at every stream twice
+  a turn, for its window and for whether it is finished, and now looks once. With 64 downloads at once
+  both ends together take some 9 % less. (By PatchouliTC, pull request 60, whose measurement this is.)
+- **So does a connection on which streams come and go.** What ended in the last minute is remembered,
+  and once that was more than a thousand streams each turn went through them all. Now it looks at the
+  oldest. With 40 new ones a second both ends together take a fifth of what they took. (By
+  PatchouliTC, pull request 61, whose measurement this is.)
+
+### Fixed
+
+- **One client of a server cannot have what another sends to it** (`-gateway` on Linux). By going out
+  by the server's own port to where another would come from, it had that one's packets come to it:
+  sealed, but the other had no session
+  ([CVE-2021-3773](https://nvd.nist.gov/vuln/detail/CVE-2021-3773)). No client goes out by a port of
+  the server's now, nor of another program's on its host, and it keeps every other that it takes.
+- **A network's own routes lead nothing around the tunnel** (`-routes`, and yamabiko's adapter). A
+  network whose DHCP gave a route narrower than the tunnel's had what that covers go by it in the clear
+  ([TunnelVision, CVE-2024-3661](https://nvd.nist.gov/vuln/detail/CVE-2024-3661)). Such a route is
+  covered as soon as it comes, and the log says so. (Tried on Linux; the other systems have the same
+  code.)
+- **Somebody on a client's own network cannot speak to its address in the tunnel** (the same, on Linux),
+  and so learn which connections it has there
+  ([CVE-2019-14899](https://nvd.nist.gov/vuln/detail/CVE-2019-14899)).
+- **`-control` at an address and port takes no orders.** In 313.05 any program or user of the server's
+  machine could have it print its password there, read files by it and change its settings. Now it
+  answers what 312.25 did: `GET /v1/users`, `GET /v1/flows` and `POST /v1/reload`. The rest is had by
+  `-control unix:PATH`, a socket file that the system opens to who may write the `-config` file and to
+  nobody else; who stays on 313.05 should use that. (Nobody could from outside, and there is no
+  `-control` unless it is given.)
+- **Strangers have some 8 MB of a server's memory at the most.** Under the look a server carries them
+  to the site: 1024 at once, but for each of up to 16 sites that its clients ask for, and each in
+  64 kB. That was 1.1 GB, which one machine could hold with 5 Mbit/s and no password. There are 1024
+  in all now. And strangers who talk to a site go on with it when no client asks for it any more,
+  where they were cut off.
+- **A server for one client ends when its adapter can no longer be read** (without `-multi` or
+  `-peers`), as one for several does, and systemd starts it again. It went on, heard its client and sent
+  it nothing.
+- **What comes behind a frame of a kind that is not known is read**, as PROTOCOL.md has it. No release
+  sends one to an end that has not said it knows it; a later one may.
+
 ## 313.05 — 2026-12-27
 
 One's own machines become one network, a server is replaced under what its clients have open,

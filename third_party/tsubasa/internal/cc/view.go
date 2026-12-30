@@ -135,7 +135,7 @@ func (e *Estimator) Offer(waiting int, now time.Time) (limited bool) {
 		return e.limitedUntil > 0
 	}
 	r.crCheck(now, waiting)
-	if bw := r.bw.get(); (bw > 0 && inflight+uint64(waiting) < uint64(r.bdp())) ||
+	if bw := r.bw.get(); (bw > 0 && inflight+uint64(waiting) < uint64(r.bdp()+r.unheard())) ||
 		(bw == 0 && waiting < r.mss && int(inflight) < r.cwnd()) {
 		e.limitedUntil = max(e.limitedUntil, e.last.Bytes+inflight+uint64(waiting)+1)
 	}

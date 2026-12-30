@@ -1,8 +1,8 @@
 {
-  "versionName": "1.0.18",
-  "versionCode": 31047,
-  "coreVersion": "313.05",
-  "apkUrl": "https://github.com/zihaocx/tsubasa-android/releases/download/v1.0.18/Tsubasa-1.0.18-arm64-release.apk",
-  "sha256": "6863ea502063cf02752aee9a3ce9d569df639255f28e7132370f9fc9cbce25f7",
-  "notes": "核心升级 tsubasa 313.05：在线更新/连接存活/防火墙 UDP 回包/mesh 等上游能力；Android 适配新 TUN More 接口，服务端脚本同步 313.05。"
+  "versionName": "1.0.19",
+  "versionCode": 31048,
+  "coreVersion": "313.71",
+  "apkUrl": "https://github.com/zihaocx/tsubasa-android/releases/download/v1.0.19/Tsubasa-1.0.19-arm64-release.apk",
+  "sha256": "39cd680c990eb1d146a9d0ca4c8d374c50db20d8a8f130b269c4b45290bcb2e5",
+  "notes": "核心升级 tsubasa 313.71：修复 313.43 及之前版本的服务端安全漏洞，包含 QUIC look/内存/路由修复、首个站点连接加速和等待丢包内存优化；服务端脚本同步 313.71。"
 }

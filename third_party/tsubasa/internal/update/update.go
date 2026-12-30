@@ -146,8 +146,11 @@ func (f Files) Get(ctx context.Context, program, release string) (err error) {
 		return fmt.Errorf("release %s: %w", release, err)
 	}
 	system := runtime.GOOS + "-" + runtime.GOARCH + "."
-	if f.kind == application {
+	switch {
+	case f.kind == application:
 		system = "macos-panel."
+	case f.kind == beside && runtime.GOOS != "windows": // all that there is for Windows has the panel
+		system = strings.TrimSuffix(system, ".") + "-panel."
 	}
 	archive, sum := "", ""
 	for line := range strings.Lines(string(list)) {
@@ -195,7 +198,7 @@ func (f Files) takes(program, name string, mode fs.FileMode, r io.Reader) error 
 		return write(f.Next(), r) // which may have another name here
 	}
 	stands, err := os.ReadFile(filepath.Join(f.root, local))
-	is, library := err == nil, path.Ext(name) == ".dll"
+	is, library := err == nil, path.Ext(name) == ".dll" || strings.HasPrefix(name, "lib/")
 	if f.kind == alone && !(is && library) || f.kind == beside && !(is || library || strings.HasPrefix(name, "data/")) {
 		return nil
 	}

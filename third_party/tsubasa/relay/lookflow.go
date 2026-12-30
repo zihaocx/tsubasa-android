@@ -4,7 +4,6 @@ package relay
 
 import (
 	"bytes"
-	"errors"
 	mrand "math/rand/v2"
 	"net"
 	"sync"
@@ -44,9 +43,6 @@ type lookConn struct {
 
 // hello is the look's handshake for a new session, or for a further path of one, and its flight.
 func (c Config) hello(path *crypto.PathJoin, returns bool) (*mimic.ClientHandshake, [][]byte, error) {
-	if c.LookName == "" {
-		return nil, nil, errors.New("relay: the QUIC look needs a server name to ask for (LookName)")
-	}
 	tmpl, err := mimic.ChromeQUIC()
 	if err != nil {
 		return nil, nil, err
@@ -56,7 +52,9 @@ func (c Config) hello(path *crypto.PathJoin, returns bool) (*mimic.ClientHandsha
 		caps &^= crypto.CapBack
 	}
 	rng := mrand.New(mrand.NewPCG(mrand.Uint64(), mrand.Uint64()))
-	return tmpl.Open(mimic.Opening{PSK: c.PSK, ServerName: c.LookName, QUICParams: mimic.ChromeTransportParams(rng), Shape: mimic.DefaultShape,
+	c.site = c.siteName()
+	c.Sites.went(c.to, c.site)
+	return tmpl.Open(mimic.Opening{PSK: c.PSK, ServerName: c.site, QUICParams: mimic.ChromeTransportParams(rng), Shape: mimic.DefaultShape,
 		Rand: rng, Caps: caps, Path: path, Returns: returns, OneKey: c.oneKey})
 }
 
@@ -126,11 +124,15 @@ func (f *lookFlow) end() { f.last.Store(0) }
 
 // begin opens a flow, in the place of the one there was. Caller holds f.mu, or nobody else has f.
 func (f *lookFlow) begin() error {
+	if f.link.Left() {
+		return net.ErrClosed
+	}
 	wc, err := f.cfg.dialWire(f.to)
 	if err != nil {
 		return err
 	}
 	c := &lookConn{shapedWire: shapedWire{c: grouped(wc)}}
+	f.cfg.to, f.cfg.site = placeAt(f.to), f.cfg.siteOf(f.link, f.path)
 	hello, flight, err := f.cfg.hello(&crypto.PathJoin{SID: f.link.ID(), Path: f.path, Back: true}, true)
 	if err == nil {
 		c.hello, c.s = hello, hello.Shaper()
@@ -163,7 +165,7 @@ func (f *lookFlow) sendAgain(c *lookConn) {
 	time.AfterFunc(lookResend<<c.tries, func() {
 		f.mu.Lock()
 		defer f.mu.Unlock()
-		if f.closed || f.cur.Load() != c || c.hello == nil {
+		if f.closed || f.cur.Load() != c || c.hello == nil || f.link.Left() {
 			return
 		}
 		if c.tries++; c.tries > 3 {
@@ -198,6 +200,9 @@ func (f *lookFlow) hear(c *lookConn, d []byte) {
 	if sess == nil && err == nil {
 		return
 	}
+	if sess != nil {
+		f.cfg.Sites.answered(f.cfg.to, f.cfg.site)
+	}
 	if second, err := c.hello.SecondFlight(); err == nil {
 		_ = writeAll(c.c, second)
 	}
@@ -227,16 +232,22 @@ func (f *lookFlow) wake() {
 	}
 }
 
+// goes has the flow there for what goes out now. Caller holds f.mu.
+func (f *lookFlow) goes() error {
+	if f.closed {
+		return net.ErrClosed
+	}
+	if !f.crossed() {
+		return f.comeBack()
+	}
+	return nil
+}
+
 func (f *lookFlow) Write(p []byte) (int, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if f.closed {
-		return 0, net.ErrClosed
-	}
-	if !f.crossed() {
-		if err := f.comeBack(); err != nil {
-			return 0, err
-		}
+	if err := f.goes(); err != nil {
+		return 0, err
 	}
 	if err := f.put(p); err != nil {
 		return 0, err

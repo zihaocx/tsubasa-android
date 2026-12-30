@@ -61,6 +61,18 @@ func (l *Link) Fits(n int) {
 	l.sizeLocked()
 }
 
+const longCame, longWent = 1, 2 // BothWays
+
+// BothWays says whether datagrams as long as a handshake's thirds have come on the session, and have got to
+// the peer. The alarm goes off when that comes to be so.
+func (l *Link) BothWays() bool { return l.longs.Load() == longCame|longWent }
+
+func (l *Link) long(way uint32, now time.Time) {
+	if l.longs.Load()&way == 0 && l.longs.Or(way) == way^3 {
+		l.By(now)
+	}
+}
+
 // Reached is how long a datagram may be, where that was found out since this was last called, by what arrives; 0 where it was
 // not.
 func (l *Link) Reached() int { return int(l.reachNews.Swap(0)) }
@@ -84,8 +96,16 @@ func (l *Link) InheritReach(old *Link) {
 	l.sizeLocked()
 }
 
-// longestLocked is how long a datagram would be if all arrived that the system knows nothing against.
+// longestLocked is how long a datagram would be if all arrived that the system knows nothing against, and
+// fullLocked the same but for Short.
 func (l *Link) longestLocked() int {
+	if n := l.fullLocked(); !l.never || n < l.grows {
+		return n
+	}
+	return l.grows
+}
+
+func (l *Link) fullLocked() int {
 	if l.known > 0 {
 		return min(l.given, l.known)
 	}
@@ -101,40 +121,77 @@ func (l *Link) reachAnew(path uint8) {
 	l.sizeLocked()
 }
 
-// mostLocked is how long a datagram may be to arrive, by the paths that traffic goes by.
-func (l *Link) mostLocked() int {
-	most := l.longestLocked()
+// mostLocked is how long a datagram may be to arrive, by the paths that traffic goes by, and how long
+// it is to be at the most just now (GrowsFrom).
+func (l *Link) mostLocked() (most, now int) {
+	most, now = l.fullLocked(), l.longestLocked()
 	l.sizedFor = l.ps.active.Load()
 	for i, p := range l.paths {
-		n := p.reach.most
-		if n > 0 && isActive(*l.sizedFor, uint8(i)) {
+		n, active := p.reach.most, isActive(*l.sizedFor, uint8(i))
+		if n > 0 && active {
 			most = min(most, n)
+		}
+		if active && p.young.Load() > 0 {
+			now = min(now, l.grows)
 		}
 		p.est.Longest(max(n-l.obfsOverhead, 0)) // the account is of what is sealed, and the obfuscation comes to that
 	}
-	return most
+	return most, min(most, now)
+}
+
+// Under a look datagrams are now and then to be shorter than those that arrive. A browser's are never
+// longer than its first. A server that finds out by what arrives how long they may be begins each
+// connection with a hundred that are as short, or so, before it tries longer ones.
+const (
+	growsAfter = 90   // so many, and up to as many again
+	growsLong  = 1000 // or longer, to be counted
+)
+
+// Short has no datagram be longer than n bytes, and GrowsFrom none of the first of each flow. Set before use.
+func (l *Link) Short(n int) {
+	l.grows, l.never = n, true
+	l.resize()
+}
+
+func (l *Link) GrowsFrom(n int) {
+	l.grows = n
+	l.begins(0)
+}
+
+// begins is for a path that has another flow from now on.
+func (l *Link) begins(path uint8) {
+	if l.grows > 0 && !l.never {
+		l.paths[path].young.Store(int32(growsAfter + mrand.IntN(growsAfter)))
+		l.resize()
+	}
+}
+
+func (l *Link) resize() {
+	l.pmu.Lock()
+	defer l.pmu.Unlock()
+	l.sizeLocked()
 }
 
 // sizeLocked has nothing go that is longer.
 func (l *Link) sizeLocked() {
-	if most := l.mostLocked(); most != l.baseMaxWire {
-		_ = l.setLocked(l.p.Win, most)
+	if most, now := l.mostLocked(); now != l.baseMaxWire {
+		_ = l.setLocked(l.p.Win, most, now)
 	}
 }
 
-func (l *Link) setLocked(win sizing.Window, most int) error {
+func (l *Link) setLocked(win sizing.Window, most, now int) error {
 	p := l.p
-	p.Win, p.MaxWire = win, most
+	p.Win, p.MaxWire = win, now
 	if l.fecOn {
 		p.MaxWire -= l.fecReserve()
 	}
 	if err := p.Validate(); err != nil {
 		return err
 	}
-	l.p, l.baseMaxWire = p, most
+	l.p, l.baseMaxWire = p, now
 	for _, p := range l.paths {
 		if p != nil {
-			p.est.Sizes(most)
+			p.est.Sizes(most) // a young flow is not to begin with less for that
 		}
 	}
 	return nil
@@ -142,7 +199,7 @@ func (l *Link) setLocked(win sizing.Window, most int) error {
 
 // reached takes what a report of a path says of lengths: of the packets up to number n, of which the last 128 came or not.
 func (l *Link) reached(path uint8, n uint64, came [2]uint64, s cc.Sample, now time.Time) {
-	if s.Suspect == 0 && s.Drops == 0 && !l.asking.Load() {
+	if s.Suspect == 0 && s.Drops == 0 && !l.asking.Load() && l.grows == 0 {
 		return
 	}
 	l.pmu.Lock()

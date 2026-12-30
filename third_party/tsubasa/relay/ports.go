@@ -79,6 +79,23 @@ func CanListen(addr string) error {
 	return err
 }
 
+// PortsAt are the ports that an address to listen at names.
+func PortsAt(addr string) (ports []uint16) {
+	_, first, last, ranged, err := listenRange(addr)
+	if err != nil {
+		return nil
+	}
+	if !ranged {
+		_, port, _ := net.SplitHostPort(addr)
+		first, _ = net.LookupPort("udp", port)
+		last = first
+	}
+	for p := max(first, 1); p <= last; p++ {
+		ports = append(ports, uint16(p))
+	}
+	return ports
+}
+
 // ListenPorts listens as ListenUDP does, on one port or on a range of them
 // given as HOST:FIRST-LAST; and where HOST leaves the address open, at each
 // address localAddresses names besides. A range, or several addresses, is

@@ -46,6 +46,9 @@ func (t *tally) weather() weather {
 		return weather{clump: 1}
 	}
 	p := t.lost / t.n
+	if p >= 1 { // and does not vary
+		return weather{loss: 1, clump: 1}
+	}
 	return weather{loss: p, clump: max(1, t.off/(t.n*p*(1-p)))}
 }
 

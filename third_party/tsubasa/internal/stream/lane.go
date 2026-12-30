@@ -51,6 +51,7 @@ type lane struct {
 	limited         bool      // less to send than fills the path, as the account was last told (Offer)
 	heldAt          time.Time // when the pacing last held back what there was to send; zero once sending again
 	nextSend        time.Time
+	spoken          int // bytes of reports that have gone by themselves since the last packet the pacing counted
 
 	wentAt time.Time // when something last went by it
 	runAt  time.Time // and when the first did since a pause of a round trip, with no more than a few packets unheard of
