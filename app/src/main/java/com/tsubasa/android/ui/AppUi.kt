@@ -34,6 +34,8 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -83,10 +85,12 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
@@ -95,6 +99,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
@@ -141,7 +146,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-// “深海翼”主题：深色为默认，浅色/跟随系统由 AppSettings 控制。
+// 黑白极简主题：以纸白、墨黑、细分隔线建立层级；深色模式整体反转。
 private data class AppPalette(
     val ink: Color,
     val inkSecondary: Color,
@@ -169,64 +174,73 @@ private data class AppPalette(
     val logoBox: Color,
     val primaryContainer: Color,
     val surfaceVariant: Color,
+    val panel: Color,
+    val panelInk: Color,
+    val panelMuted: Color,
 )
 
 private val DarkPalette = AppPalette(
-    ink = Color(0xFFE8ECFF),
-    inkSecondary = Color(0xFFA9B8E2),
-    inkMuted = Color(0xFF8FA3D9),
-    accent = Color(0xFF2E7CF6),
-    accentAlt = Color(0xFF7C3AED),
-    accentCyan = Color(0xFF00E5FF),
-    positive = Color(0xFF22C55E),
-    danger = Color(0xFFF87171),
-    ringOff = Color(0xFF33406E),
-    top = Color(0xFF101736),
-    mid = Color(0xFF0B1230),
-    bottom = Color(0xFF070B24),
-    dialog = Color(0xFF101832),
-    cardSurface = Color.White.copy(alpha = 0.07f),
-    cardBorder = Color.White.copy(alpha = 0.10f),
-    softSurface = Color.White.copy(alpha = 0.06f),
-    softBorder = Color.White.copy(alpha = 0.10f),
-    softAccent = Color(0x1F2E7CF6),
-    settingsBg = Color(0xFF0B1230),
-    linkText = Color(0xFF8FB8FF),
-    logBg = Color(0xFF060B19),
-    logText = Color(0xFFB9F6D8),
-    heroText = Color(0xFFD7FAFF),
-    logoBox = Color(0xFF0B1028),
-    primaryContainer = Color(0xFF16356B),
-    surfaceVariant = Color(0xFF1B2748),
+    ink = Color(0xFFF4F4F2),
+    inkSecondary = Color(0xFFB0B0AC),
+    inkMuted = Color(0xFF9C9C98),
+    accent = Color(0xFFF4F4F2),
+    accentAlt = Color(0xFFF4F4F2),
+    accentCyan = Color(0xFFF4F4F2),
+    positive = Color(0xFF1D9D57),
+    danger = Color(0xFFD43A2F),
+    ringOff = Color(0xFF3A3A38),
+    top = Color(0xFF0A0A0A),
+    mid = Color(0xFF0A0A0A),
+    bottom = Color(0xFF0A0A0A),
+    dialog = Color(0xFF141414),
+    cardSurface = Color(0xFF141414),
+    cardBorder = Color(0xFF262624),
+    softSurface = Color(0xFF1E1E1C),
+    softBorder = Color(0xFF262624),
+    softAccent = Color(0xFFF4F4F2),
+    settingsBg = Color(0xFF0A0A0A),
+    linkText = Color(0xFFF4F4F2),
+    logBg = Color(0xFF141414),
+    logText = Color(0xFFCFCFCA),
+    heroText = Color(0xFFF4F4F2),
+    logoBox = Color(0xFF1E1E1C),
+    primaryContainer = Color(0xFFF4F4F2),
+    surfaceVariant = Color(0xFF1E1E1C),
+    panel = Color(0xFFF4F4F2),
+    panelInk = Color(0xFF111110),
+    panelMuted = Color(0xFF6D6D69),
 )
 
 private val LightPalette = AppPalette(
-    ink = Color(0xFF0B1230),
-    inkSecondary = Color(0xFF4B5B85),
-    inkMuted = Color(0xFF6B7BA6),
-    accent = Color(0xFF2E7CF6),
-    accentAlt = Color(0xFF7C3AED),
-    accentCyan = Color(0xFF0097B2),
-    positive = Color(0xFF15803D),
-    danger = Color(0xFFDC2626),
-    ringOff = Color(0xFFB8C4E6),
-    top = Color(0xFFF7FAFF),
-    mid = Color(0xFFEEF3FF),
-    bottom = Color(0xFFE4ECFF),
+    ink = Color(0xFF111110),
+    inkSecondary = Color(0xFF4B4B48),
+    inkMuted = Color(0xFF767672),
+    accent = Color(0xFF111110),
+    accentAlt = Color(0xFF111110),
+    accentCyan = Color(0xFF111110),
+    positive = Color(0xFF1D9D57),
+    danger = Color(0xFFD43A2F),
+    ringOff = Color(0xFFC9C9C5),
+    top = Color(0xFFFBFBFA),
+    mid = Color(0xFFFBFBFA),
+    bottom = Color(0xFFFBFBFA),
     dialog = Color(0xFFFFFFFF),
     cardSurface = Color(0xFFFFFFFF),
-    cardBorder = Color(0x1A0B1230),
-    softSurface = Color(0x0F0B1230),
-    softBorder = Color(0x1A0B1230),
-    softAccent = Color(0x1F2E7CF6),
-    settingsBg = Color(0xFFF4F7FF),
-    linkText = Color(0xFF2E5BFF),
-    logBg = Color(0xFFF0F4FF),
-    logText = Color(0xFF0B5B3A),
-    heroText = Color(0xFF0B1230),
-    logoBox = Color(0xFFE8EEFF),
-    primaryContainer = Color(0xFFDCE8FF),
-    surfaceVariant = Color(0xFFE8EEFF),
+    cardBorder = Color(0xFFE7E7E4),
+    softSurface = Color(0xFFF0F0EE),
+    softBorder = Color(0xFFE7E7E4),
+    softAccent = Color(0xFF111110),
+    settingsBg = Color(0xFFFBFBFA),
+    linkText = Color(0xFF111110),
+    logBg = Color(0xFFF3F3F1),
+    logText = Color(0xFF333330),
+    heroText = Color(0xFF111110),
+    logoBox = Color(0xFFF0F0EE),
+    primaryContainer = Color(0xFF111110),
+    surfaceVariant = Color(0xFFF0F0EE),
+    panel = Color(0xFF111110),
+    panelInk = Color(0xFFFFFFFF),
+    panelMuted = Color(0xFFA8A8A4),
 )
 
 private val LocalAppPalette = staticCompositionLocalOf { DarkPalette }
@@ -277,6 +291,12 @@ private val HeroText: Color
     @Composable get() = LocalAppPalette.current.heroText
 private val LogoBox: Color
     @Composable get() = LocalAppPalette.current.logoBox
+private val PanelBg: Color
+    @Composable get() = LocalAppPalette.current.panel
+private val PanelInk: Color
+    @Composable get() = LocalAppPalette.current.panelInk
+private val PanelMuted: Color
+    @Composable get() = LocalAppPalette.current.panelMuted
 private val PanelShape = RoundedCornerShape(24.dp)
 
 @Composable
@@ -304,9 +324,9 @@ fun TsubasaTheme(content: @Composable () -> Unit) {
             colorScheme = if (dark) {
                 darkColorScheme(
                     primary = palette.accent,
-                    onPrimary = Color.White,
-                    primaryContainer = palette.primaryContainer,
-                    onPrimaryContainer = palette.ink,
+                    onPrimary = if (dark) Color(0xFF111110) else Color.White,
+                    primaryContainer = palette.panel,
+                    onPrimaryContainer = palette.panelInk,
                     background = palette.bottom,
                     onBackground = palette.ink,
                     surface = palette.dialog,
@@ -320,8 +340,8 @@ fun TsubasaTheme(content: @Composable () -> Unit) {
                 lightColorScheme(
                     primary = palette.accent,
                     onPrimary = Color.White,
-                    primaryContainer = palette.primaryContainer,
-                    onPrimaryContainer = palette.ink,
+                    primaryContainer = palette.panel,
+                    onPrimaryContainer = palette.panelInk,
                     background = palette.bottom,
                     onBackground = palette.ink,
                     surface = palette.dialog,
@@ -346,12 +366,6 @@ private fun UnifiedCard(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .shadow(
-                elevation = 4.dp,
-                shape = shape,
-                ambientColor = Color(0x142A3A63),
-                spotColor = Color(0x182A3A63),
-            )
             .clip(shape)
             .background(CardSurface)
             .border(1.dp, CardBorder, shape),
@@ -375,8 +389,6 @@ fun AppScreen() {
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     var showImport by remember { mutableStateOf(false) }
-    var showSettings by remember { mutableStateOf(false) }
-    var showRun by remember { mutableStateOf(true) }
     var importSeed by remember { mutableStateOf("") }
     var renameTarget by remember { mutableStateOf<TunnelProfile?>(null) }
     var editTarget by remember { mutableStateOf<TunnelProfile?>(null) }
@@ -384,6 +396,7 @@ fun AppScreen() {
     var pendingConnectId by remember { mutableStateOf<String?>(null) }
     var crashText by remember { mutableStateOf(CrashLog.last?.let(::crashSummary)) }
     val statsConnected = vpnState is VpnState.Connected
+    val connectionDuration = rememberConnectionDuration(statsConnected)
 
     val notificationLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -440,158 +453,102 @@ fun AppScreen() {
         }
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .backdrop()
-        ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .windowInsetsPadding(WindowInsets.safeDrawing)
-                .padding(horizontal = 20.dp)
-        ) {
-            AppHeader(
-                onAdd = {
-                    importSeed = ""
-                    showImport = true
-                },
-                onSettings = { showSettings = true },
-            )
-            Spacer(Modifier.height(10.dp))
+    var tab by rememberSaveable { mutableStateOf(0) }
+    var settingsOverlay by remember { mutableStateOf<SettingsPage?>(null) }
+    BackHandler(enabled = tab != 0) { tab = 0 }
 
-            LazyColumn(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-                contentPadding = PaddingValues(top = 4.dp, bottom = 28.dp),
-            ) {
-                if (crashText != null) {
-                    item(key = "crash") {
-                        CrashBanner(crashText.orEmpty()) {
-                            crashText = null
-                            CrashLog.clear(context)
-                        }
-                    }
-                }
-                item(key = "hero") {
-                    if (selected != null) {
-                        HeroCard(
-                            profile = selected,
-                            state = vpnState,
-                            logs = logs,
-                            liveLatencyMs = stats?.latencyMs,
-                            onPower = { toggleConnection() }
-                        )
-                    } else {
-                        EmptyHero(
-                            onImport = {
-                                importSeed = ""
-                                showImport = true
-                            }
-                        )
-                    }
-                }
-
-                if (selected != null) {
-                    item(key = "pills") {
-                        ParameterPills(selected, statsConnected, stats?.downRateBps)
-                    }
-                    item(key = "profiles_header") {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = stringResource(R.string.profiles_title),
-                                color = Ink,
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                            Spacer(Modifier.weight(1f))
-                            Text(
-                                text = stringResource(R.string.profile_count, profiles.size),
-                                color = InkMuted,
-                                fontSize = 11.sp,
-                            )
-                        }
-                    }
-                    items(profiles, key = { it.id }) { profile ->
-                        ProfileRow(
-                            profile = profile,
-                            selected = profile.id == selected?.id,
-                            onSelect = {
-                                ProfileStore.select(profile.id)
-                                val activeId = when (val state = vpnState) {
-                                    is VpnState.Connected -> state.profileId
-                                    is VpnState.Connecting -> state.profileId
-                                    else -> null
-                                }
-                                if (activeId != null && activeId != profile.id) {
-                                    TsubasaVpnService.switchTo(context, profile.id)
-                                }
-                            },
-                            onRename = { renameTarget = profile },
-                            onEdit = { editTarget = profile },
-                            onDelete = {
-                                val activeId = when (val state = vpnState) {
-                                    is VpnState.Connected -> state.profileId
-                                    is VpnState.Connecting -> state.profileId
-                                    else -> null
-                                }
-                                if (activeId == profile.id) {
-                                    scope.launch {
-                                        snackbar.showSnackbar(resources.getString(R.string.delete_active_blocked))
-                                    }
-                                } else {
-                                    ProfileStore.delete(profile.id)
-                                    scope.launch {
-                                        snackbar.showSnackbar(resources.getString(R.string.deleted, profile.name))
-                                    }
-                                }
-                            }
-                        )
-                    }
-                    item(key = "split") {
-                        SplitTunnelPill(
-                            config = splitConfig,
-                            onClick = { showSplitTunnel = true },
-                        )
-                    }
-                }
-            }
-            AppBottomNav(
-                selected = 1,
-                onRun = { showRun = true },
-                onNodes = {},
-                onSettings = { showSettings = true },
+    fun requestQuickTile(enable: Boolean) {
+        if (!enable) return
+        // The tile service is declared in the manifest; Android has no public
+        // API to add it programmatically, so guide the user to the panel.
+        runCatching {
+            context.startActivity(
+                Intent("android.settings.QUICK_SETTINGS")
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             )
         }
+    }
 
-        if (showRun) {
-            RunDashboard(
-                profile = selected,
-                state = vpnState,
-                stats = stats,
-                onPower = {
-                    if (selected == null) {
-                        importSeed = ""
-                        showImport = true
-                    } else {
-                        toggleConnection()
-                    }
-                },
-                onImport = {
-                    importSeed = ""
-                    showImport = true
-                },
-                onNodes = { showRun = false },
-                onSettings = { showSettings = true },
-            )
+    Box(modifier = Modifier.fillMaxSize().background(DarkBottom)) {
+        Column(modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
+            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                when (tab) {
+                    0 -> MinimalRunPage(
+                        profile = selected,
+                        state = vpnState,
+                        stats = stats,
+                        duration = connectionDuration,
+                        onPower = { toggleConnection() },
+                        onImport = {
+                            importSeed = ""
+                            showImport = true
+                        },
+                    )
+                    1 -> MinimalNodesPage(
+                        profile = selected,
+                        profiles = profiles,
+                        state = vpnState,
+                        stats = stats,
+                        duration = connectionDuration,
+                        splitConfig = splitConfig,
+                        crashText = crashText,
+                        onPower = { toggleConnection() },
+                        onImport = {
+                            importSeed = ""
+                            showImport = true
+                        },
+                        onSelect = { profile ->
+                            ProfileStore.select(profile.id)
+                            val activeId = when (val state = vpnState) {
+                                is VpnState.Connected -> state.profileId
+                                is VpnState.Connecting -> state.profileId
+                                else -> null
+                            }
+                            if (activeId != null && activeId != profile.id) {
+                                TsubasaVpnService.switchTo(context, profile.id)
+                            }
+                        },
+                        onRename = { renameTarget = it },
+                        onEdit = { editTarget = it },
+                        onDelete = { profile ->
+                            val activeId = when (val state = vpnState) {
+                                is VpnState.Connected -> state.profileId
+                                is VpnState.Connecting -> state.profileId
+                                else -> null
+                            }
+                            if (activeId == profile.id) {
+                                scope.launch {
+                                    snackbar.showSnackbar(resources.getString(R.string.delete_active_blocked))
+                                }
+                            } else {
+                                ProfileStore.delete(profile.id)
+                                scope.launch {
+                                    snackbar.showSnackbar(resources.getString(R.string.deleted, profile.name))
+                                }
+                            }
+                        },
+                        onSplit = { showSplitTunnel = true },
+                        onClearCrash = {
+                            crashText = null
+                            CrashLog.clear(context)
+                        },
+                    )
+                    else -> MinimalSettingsPage(
+                        profile = selected,
+                        onOpenPage = { settingsOverlay = it },
+                        onOpenBattery = {
+                            runCatching {
+                                context.startActivity(
+                                    Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+                                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                )
+                            }
+                        },
+                        onRequestTile = { enable -> requestQuickTile(enable) },
+                    )
+                }
+            }
+            MinimalTabBar(selected = tab, onSelect = { tab = it })
         }
 
         SnackbarHost(
@@ -599,38 +556,38 @@ fun AppScreen() {
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .windowInsetsPadding(WindowInsets.safeDrawing)
-                .padding(12.dp),
+                .padding(start = 12.dp, end = 12.dp, bottom = 82.dp),
         )
-        }
+    }
 
-        if (showImport) {
-            ImportDialog(
-                initialText = importSeed,
-                onDismiss = { showImport = false },
-                onImport = { raw ->
-                    if (raw.isBlank()) {
-                        return@ImportDialog resources.getString(R.string.empty_link)
-                    }
-                    try {
-                        val parsed = TunnelProfile.parseLink(raw)
-                        val saved = ProfileStore.upsert(parsed)
-                        scope.launch {
-                            snackbar.showSnackbar(resources.getString(R.string.imported, saved.name))
-                        }
-                        null
-                    } catch (t: Throwable) {
-                        resources.getString(R.string.import_failed, t.message ?: "格式错误")
-                    }
+    if (showImport) {
+        ImportDialog(
+            initialText = importSeed,
+            onDismiss = { showImport = false },
+            onImport = { raw ->
+                if (raw.isBlank()) {
+                    return@ImportDialog resources.getString(R.string.empty_link)
                 }
-            )
-        }
+                try {
+                    val parsed = TunnelProfile.parseLink(raw)
+                    val saved = ProfileStore.upsert(parsed)
+                    scope.launch {
+                        snackbar.showSnackbar(resources.getString(R.string.imported, saved.name))
+                    }
+                    null
+                } catch (t: Throwable) {
+                    resources.getString(R.string.import_failed, t.message ?: "格式错误")
+                }
+            }
+        )
+    }
 
-        if (showSettings) {
-            SettingsPanel(
-                profile = selected,
-                onDismiss = { showSettings = false },
-            )
-        }
+    settingsOverlay?.let { page ->
+        SettingsPanel(
+            profile = selected,
+            initialPage = page,
+            onDismiss = { settingsOverlay = null },
+        )
     }
 
     renameTarget?.let { target ->
@@ -731,6 +688,1177 @@ private fun Modifier.backdrop(): Modifier {
         center = Offset(size.width * 0.08f, size.height * 0.78f),
     )
     }
+}
+
+@Composable
+private fun MinimalRunPage(
+    profile: TunnelProfile?,
+    state: VpnState,
+    stats: EngineStats?,
+    duration: String,
+    onPower: () -> Unit,
+    onImport: () -> Unit,
+) {
+    val connected = state is VpnState.Connected
+    val active = connected || state is VpnState.Connecting
+    val downHistory = remember { mutableStateListOf<Float>() }
+    val upHistory = remember { mutableStateListOf<Float>() }
+
+    LaunchedEffect(stats) {
+        if (stats == null) return@LaunchedEffect
+        downHistory.add(((stats.downRateBps ?: 0L).coerceAtLeast(0L)).toFloat())
+        upHistory.add(((stats.upRateBps ?: 0L).coerceAtLeast(0L)).toFloat())
+        while (downHistory.size > 48) downHistory.removeAt(0)
+        while (upHistory.size > 48) upHistory.removeAt(0)
+    }
+    LaunchedEffect(connected) {
+        if (!connected) {
+            downHistory.clear()
+            upHistory.clear()
+        }
+    }
+
+    val appLoss = applicationLossPercent(stats)
+    val fecPct = fecRecoveredPercent(stats)
+    val score = linkScore(stats, appLoss)
+    val grade = score?.let(::scoreGrade) ?: "—"
+    val latency = if (connected) stats?.latencyMs else null
+    val minRtt = if (connected) stats?.minRttMs else null
+    val jitter = if (connected) stats?.jitterMs else null
+    val numeric = TextStyle(fontFeatureSettings = "tnum")
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 22.dp),
+    ) {
+        Spacer(Modifier.height(14.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.Top,
+        ) {
+            MinimalWordmark(upper = true)
+            Spacer(Modifier.weight(1f))
+            MinimalPowerButton(active = active, onClick = {
+                if (profile == null) onImport() else onPower()
+            })
+        }
+
+        Spacer(Modifier.height(24.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            MinimalStatusDot(state)
+            Spacer(Modifier.width(8.dp))
+            Text(vpnStatusText(state), color = Ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            if (profile != null) {
+                Spacer(Modifier.width(7.dp))
+                Text("/", color = InkMuted, fontSize = 14.sp)
+                Spacer(Modifier.width(7.dp))
+                Text(
+                    text = profile.name,
+                    color = InkMuted,
+                    fontSize = 14.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+
+        Row(
+            modifier = Modifier.padding(top = 4.dp),
+            verticalAlignment = Alignment.Bottom,
+        ) {
+            Text(
+                text = latency?.toString() ?: "—",
+                color = Ink,
+                fontSize = 84.sp,
+                lineHeight = 84.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = (-4).sp,
+                style = numeric,
+            )
+            Text(
+                text = "ms",
+                color = InkMuted,
+                fontSize = 24.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(bottom = 11.dp),
+            )
+        }
+        Row(
+            modifier = Modifier.padding(top = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("当前延迟 · 最低 ", color = InkMuted, fontSize = 13.sp)
+            Text(
+                text = minRtt?.let { "$it ms" } ?: "—",
+                color = Ink,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                style = numeric,
+            )
+            Text(" · 抖动 ", color = InkMuted, fontSize = 13.sp)
+            Text(
+                text = jitter?.let { "+$it ms" } ?: "—",
+                color = Ink,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                style = numeric,
+            )
+        }
+
+        Spacer(Modifier.height(24.dp))
+        Column(modifier = Modifier.alpha(if (connected) 1f else 0.36f)) {
+            MinimalDivider()
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 18.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(52.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Ink),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(grade, color = DarkBottom, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+                }
+                Spacer(Modifier.width(16.dp))
+                Column {
+                    Row(verticalAlignment = Alignment.Bottom) {
+                        Text(
+                            text = score?.toString() ?: "—",
+                            color = Ink,
+                            fontSize = 30.sp,
+                            lineHeight = 31.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = (-1).sp,
+                            style = numeric,
+                        )
+                        Text(
+                            text = "分",
+                            color = InkMuted,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(bottom = 3.dp),
+                        )
+                    }
+                    Text("链路健康", color = InkMuted, fontSize = 13.sp)
+                }
+                Spacer(Modifier.weight(1f))
+                Column(horizontalAlignment = Alignment.End) {
+                    Text(
+                        text = formatPercent(appLoss),
+                        color = Ink,
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.Bold,
+                        style = numeric,
+                    )
+                    Text("应用层丢包 · 目标 ≤ 0.1%", color = InkMuted, fontSize = 11.sp)
+                }
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(IntrinsicSize.Min),
+            ) {
+                MinimalMetric(
+                    label = "公网丢包",
+                    value = formatPercent(stats?.lossPercent),
+                    sub = "下行恢复前",
+                    tint = if ((stats?.lossPercent ?: 0.0) > 1.0) Danger else Ink,
+                    modifier = Modifier.weight(1.15f),
+                )
+                MinimalVerticalDivider()
+                MinimalMetric(
+                    label = "FEC 补回",
+                    value = formatPercent(fecPct),
+                    sub = "${stats?.recovered ?: 0} 包",
+                    modifier = Modifier
+                        .weight(0.85f)
+                        .padding(start = 14.dp),
+                )
+                MinimalVerticalDivider()
+                MinimalMetric(
+                    label = "传输通道",
+                    value = "UDP",
+                    sub = "PMTU ${stats?.maxWire?.let { "$it B" } ?: "—"}",
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(start = 14.dp),
+                )
+            }
+
+            Spacer(Modifier.height(26.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.Bottom,
+            ) {
+                Text("实时速率", color = Ink, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.weight(1f))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("↓ ", color = InkMuted, fontSize = 13.sp)
+                    Text(
+                        formatRate(stats?.downRateBps ?: 0L),
+                        color = Ink,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        style = numeric,
+                    )
+                    Spacer(Modifier.width(14.dp))
+                    Text("↑ ", color = InkMuted, fontSize = 13.sp)
+                    Text(
+                        formatRate(stats?.upRateBps ?: 0L),
+                        color = Ink,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        style = numeric,
+                    )
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            MinimalRateChart(downHistory, upHistory)
+            Spacer(Modifier.height(8.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.width(16.dp).height(2.dp).background(Ink))
+                Spacer(Modifier.width(6.dp))
+                Text("下行", color = InkMuted, fontSize = 12.sp)
+                Spacer(Modifier.width(18.dp))
+                Box(Modifier.width(16.dp).height(2.dp).background(InkMuted.copy(alpha = 0.45f)))
+                Spacer(Modifier.width(6.dp))
+                Text("上行", color = InkMuted, fontSize = 12.sp)
+            }
+
+            Spacer(Modifier.height(22.dp))
+            MinimalDivider()
+            MinimalValueRow(
+                title = "累计下行",
+                subtitle = "交付 ${stats?.delivered ?: 0} 包",
+                value = formatBytes(stats?.bytesDown ?: 0L),
+            )
+            MinimalValueRow(
+                title = "累计上行",
+                subtitle = "运行 $duration",
+                value = formatBytes(stats?.bytesUp ?: 0L),
+            )
+
+            MinimalSectionHead("多路径轨道", "${stats?.activePaths ?: 0}/${stats?.totalPaths ?: 0} 条活跃")
+            val paths = stats?.paths.orEmpty()
+            if (paths.isEmpty()) {
+                Text("连接后显示路径遥测", color = InkMuted, fontSize = 13.sp)
+            } else {
+                paths.forEach { path -> MinimalTrackRow(path) }
+            }
+        }
+        Spacer(Modifier.height(24.dp))
+    }
+}
+
+@Composable
+private fun MinimalNodesPage(
+    profile: TunnelProfile?,
+    profiles: List<TunnelProfile>,
+    state: VpnState,
+    stats: EngineStats?,
+    duration: String,
+    splitConfig: SplitTunnelConfig,
+    crashText: String?,
+    onPower: () -> Unit,
+    onImport: () -> Unit,
+    onSelect: (TunnelProfile) -> Unit,
+    onRename: (TunnelProfile) -> Unit,
+    onEdit: (TunnelProfile) -> Unit,
+    onDelete: (TunnelProfile) -> Unit,
+    onSplit: () -> Unit,
+    onClearCrash: () -> Unit,
+) {
+    val connected = state is VpnState.Connected
+    val splitSummary = when (splitConfig.mode) {
+        SplitTunnelMode.ALL -> "全部应用"
+        SplitTunnelMode.ONLY_SELECTED -> "仅 ${splitConfig.packages.size} 个应用"
+        SplitTunnelMode.EXCLUDE_SELECTED -> "排除 ${splitConfig.packages.size} 个应用"
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 22.dp),
+    ) {
+        Spacer(Modifier.height(14.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.Top,
+        ) {
+            MinimalWordmark(upper = false)
+            Spacer(Modifier.weight(1f))
+            MinimalImportPill(onImport)
+        }
+        if (crashText != null) {
+            Spacer(Modifier.height(14.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = crashText,
+                    color = Danger,
+                    fontSize = 12.sp,
+                    modifier = Modifier.weight(1f),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = "清除",
+                    color = Ink,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(99.dp))
+                        .clickable(onClick = onClearCrash)
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                )
+            }
+        }
+
+        Spacer(Modifier.height(22.dp))
+        MinimalConnectionPanel(
+            profile = profile,
+            state = state,
+            stats = stats,
+            duration = duration,
+            onPower = onPower,
+            onImport = onImport,
+        )
+
+        MinimalSectionHead("线路", "${profiles.size} 条")
+        if (profiles.isEmpty()) {
+            Text("还没有线路，点击右上角「导入」添加", color = InkMuted, fontSize = 13.sp)
+        } else {
+            MinimalDivider()
+            profiles.forEach { item ->
+                MinimalNodeRow(
+                    profile = item,
+                    selected = item.id == profile?.id,
+                    onSelect = { onSelect(item) },
+                    onRename = { onRename(item) },
+                    onEdit = { onEdit(item) },
+                    onDelete = { onDelete(item) },
+                )
+            }
+        }
+
+        Spacer(Modifier.height(26.dp))
+        MinimalSplitRow(summary = splitSummary, onClick = onSplit)
+        Spacer(Modifier.height(24.dp))
+    }
+}
+
+@Composable
+private fun MinimalSettingsPage(
+    profile: TunnelProfile?,
+    onOpenPage: (SettingsPage) -> Unit,
+    onOpenBattery: () -> Unit,
+    onRequestTile: (Boolean) -> Unit,
+) {
+    val themeMode by AppSettings.themeMode.collectAsStateWithLifecycle()
+    val autoConnect by AppSettings.autoConnectOnBoot.collectAsStateWithLifecycle()
+    val powerSaving by AppSettings.powerSaving.collectAsStateWithLifecycle()
+    var tileRequested by rememberSaveable { mutableStateOf(false) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 22.dp),
+    ) {
+        Spacer(Modifier.height(22.dp))
+        Text(
+            text = "设置",
+            color = Ink,
+            fontSize = 32.sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = (-1).sp,
+        )
+
+        MinimalGroupLabel("连接")
+        MinimalGroup {
+            MinimalActionRow(
+                title = "连接日志",
+                subtitle = "查看 / 复制 / 清空",
+                onClick = { onOpenPage(SettingsPage.LOGS) },
+            )
+            MinimalActionRow(
+                title = "连接参数",
+                subtitle = "传输 · MTU · DNS",
+                onClick = { onOpenPage(SettingsPage.PARAMS) },
+            )
+            MinimalSwitchRow(
+                title = "快捷设置磁贴",
+                subtitle = "在快捷设置中一键开关",
+                checked = tileRequested,
+                onCheckedChange = {
+                    tileRequested = it
+                    onRequestTile(it)
+                },
+            )
+            MinimalSwitchRow(
+                title = "开机自动连接",
+                subtitle = "设备重启后恢复连接",
+                checked = autoConnect,
+                onCheckedChange = AppSettings::setAutoConnectOnBoot,
+            )
+            MinimalSwitchRow(
+                title = "省电模式",
+                subtitle = "锁屏后降低遥测频率",
+                checked = powerSaving,
+                onCheckedChange = AppSettings::setPowerSaving,
+            )
+        }
+
+        MinimalGroupLabel("通用")
+        MinimalGroup {
+            Column(modifier = Modifier.padding(horizontal = 2.dp, vertical = 14.dp)) {
+                Text("外观", color = Ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.height(3.dp))
+                Text("深色 / 浅色 / 跟随系统", color = InkMuted, fontSize = 13.sp)
+                Spacer(Modifier.height(12.dp))
+                MinimalSegmented(
+                    selected = themeMode,
+                    onSelected = AppSettings::setThemeMode,
+                )
+            }
+            MinimalDivider()
+            MinimalActionRow(
+                title = "后台与电池优化",
+                subtitle = "减少系统限制 VPN 后台运行",
+                onClick = onOpenBattery,
+            )
+        }
+
+        MinimalGroupLabel("关于")
+        MinimalGroup {
+            MinimalActionRow(
+                title = "版本信息",
+                subtitle = "App ${BuildConfig.VERSION_NAME} · 核心 ${BuildConfig.CORE_VERSION}",
+                onClick = { onOpenPage(SettingsPage.VERSION) },
+            )
+            MinimalActionRow(
+                title = "关于",
+                subtitle = "配置仅保存在本机",
+                onClick = { onOpenPage(SettingsPage.ABOUT) },
+            )
+        }
+        Spacer(Modifier.height(28.dp))
+    }
+}
+
+@Composable
+private fun MinimalTabBar(selected: Int, onSelect: (Int) -> Unit) {
+    Column(modifier = Modifier.fillMaxWidth().background(DarkBottom)) {
+        MinimalDivider()
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 18.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            MinimalTabItem("运行", R.drawable.ic_power, selected == 0, Modifier.weight(1f)) { onSelect(0) }
+            MinimalTabItem("节点", R.drawable.ic_shield, selected == 1, Modifier.weight(1f)) { onSelect(1) }
+            MinimalTabItem("设置", R.drawable.ic_settings, selected == 2, Modifier.weight(1f)) { onSelect(2) }
+        }
+    }
+}
+
+@Composable
+private fun MinimalTabItem(
+    label: String,
+    icon: Int,
+    selected: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(role = Role.Tab, onClick = onClick)
+            .padding(vertical = 7.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Icon(
+            painter = painterResource(icon),
+            contentDescription = label,
+            tint = if (selected) Ink else InkMuted,
+            modifier = Modifier.size(23.dp),
+        )
+        Spacer(Modifier.height(3.dp))
+        Text(
+            text = label,
+            color = if (selected) Ink else InkMuted,
+            fontSize = 12.sp,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+        )
+        Spacer(Modifier.height(2.dp))
+        Box(
+            Modifier
+                .size(4.dp)
+                .clip(CircleShape)
+                .background(Ink)
+                .alpha(if (selected) 1f else 0f)
+        )
+    }
+}
+
+@Composable
+private fun MinimalWordmark(upper: Boolean) {
+    Column {
+        Text(
+            text = if (upper) "TSUBASA" else "tsubasa",
+            color = Ink,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 0.4.sp,
+        )
+        Spacer(Modifier.height(3.dp))
+        Text(
+            text = "UDP · FEC · VPN",
+            color = InkMuted,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold,
+            letterSpacing = 2.2.sp,
+        )
+    }
+}
+
+@Composable
+private fun MinimalPowerButton(active: Boolean, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .size(52.dp)
+            .clip(CircleShape)
+            .background(if (active) Ink else Color.Transparent)
+            .border(1.5.dp, if (active) Color.Transparent else CardBorder, CircleShape)
+            .clickable(role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            painter = painterResource(R.drawable.ic_power),
+            contentDescription = if (active) "断开连接" else "连接",
+            tint = if (active) DarkBottom else InkMuted,
+            modifier = Modifier.size(24.dp),
+        )
+    }
+}
+
+@Composable
+private fun MinimalStatusDot(state: VpnState) {
+    val color = when (state) {
+        is VpnState.Connected -> Positive
+        is VpnState.Connecting -> Accent
+        is VpnState.Error -> Danger
+        else -> InkMuted.copy(alpha = 0.55f)
+    }
+    Box(
+        Modifier
+            .size(8.dp)
+            .clip(CircleShape)
+            .background(color)
+    )
+}
+
+private fun vpnStatusText(state: VpnState): String = when (state) {
+    is VpnState.Connected -> "已连接"
+    is VpnState.Connecting -> "连接中"
+    is VpnState.Error -> "连接失败"
+    else -> "未连接"
+}
+
+@Composable
+private fun MinimalConnectionPanel(
+    profile: TunnelProfile?,
+    state: VpnState,
+    stats: EngineStats?,
+    duration: String,
+    onPower: () -> Unit,
+    onImport: () -> Unit,
+) {
+    val connected = state is VpnState.Connected
+    val numeric = TextStyle(fontFeatureSettings = "tnum")
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(PanelBg)
+            .padding(start = 24.dp, end = 24.dp, top = 30.dp, bottom = 24.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier
+                    .size(8.dp)
+                    .clip(CircleShape)
+                    .background(
+                        when (state) {
+                            is VpnState.Connected -> Positive
+                            is VpnState.Connecting -> PanelInk
+                            is VpnState.Error -> Danger
+                            else -> PanelMuted
+                        }
+                    )
+            )
+            Spacer(Modifier.width(8.dp))
+            Text(
+                vpnStatusText(state),
+                color = PanelInk,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = 0.7.sp,
+            )
+            Spacer(Modifier.width(8.dp))
+            Text("·", color = PanelMuted, fontSize = 13.sp)
+            Spacer(Modifier.width(8.dp))
+            Text(
+                profile?.name ?: "未选择节点",
+                color = PanelMuted,
+                fontSize = 13.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Row(
+            modifier = Modifier.padding(top = 14.dp),
+            verticalAlignment = Alignment.Bottom,
+        ) {
+            Text(
+                text = if (connected) stats?.latencyMs?.toString() ?: "—" else "—",
+                color = PanelInk,
+                fontSize = 72.sp,
+                lineHeight = 72.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = (-3.5).sp,
+                style = numeric,
+            )
+            Text(
+                text = "ms",
+                color = PanelMuted,
+                fontSize = 22.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(bottom = 9.dp),
+            )
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(duration, color = PanelMuted, fontSize = 14.sp, style = numeric)
+            Spacer(Modifier.weight(1f))
+            Text(
+                text = when {
+                    profile == null -> "导入线路"
+                    connected || state is VpnState.Connecting -> "点按断开"
+                    else -> "点按连接"
+                },
+                color = PanelInk,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(99.dp))
+                    .border(1.dp, PanelMuted, RoundedCornerShape(99.dp))
+                    .clickable(onClick = { if (profile == null) onImport() else onPower() })
+                    .padding(horizontal = 16.dp, vertical = 9.dp),
+            )
+        }
+        if (profile != null) {
+            MinimalDivider(color = PanelMuted.copy(alpha = 0.5f))
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(top = 18.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                MinimalPanelTag(if (profile.fec) "FEC ${profile.fecGen}" else "FEC off")
+                MinimalPanelTag("${profile.paths} 路")
+                MinimalPanelTag("↓ ${formatRate(stats?.downRateBps ?: 0L)}")
+            }
+        }
+    }
+}
+
+@Composable
+private fun MinimalPanelTag(text: String) {
+    Text(
+        text = text,
+        color = PanelInk,
+        fontSize = 12.5.sp,
+        fontWeight = FontWeight.SemiBold,
+        modifier = Modifier
+            .clip(RoundedCornerShape(99.dp))
+            .border(1.dp, PanelMuted, RoundedCornerShape(99.dp))
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+    )
+}
+
+@Composable
+private fun MinimalImportPill(onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .clip(RoundedCornerShape(99.dp))
+            .background(Ink)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 18.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            painter = painterResource(R.drawable.ic_add),
+            contentDescription = null,
+            tint = DarkBottom,
+            modifier = Modifier.size(16.dp),
+        )
+        Spacer(Modifier.width(6.dp))
+        Text("导入", color = DarkBottom, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+@Composable
+private fun MinimalNodeRow(
+    profile: TunnelProfile,
+    selected: Boolean,
+    onSelect: () -> Unit,
+    onRename: () -> Unit,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    var menuExpanded by remember { mutableStateOf(false) }
+    val foreground = if (selected) DarkBottom else Ink
+    val secondary = if (selected) DarkBottom.copy(alpha = 0.62f) else InkMuted
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .background(if (selected) Ink else Color.Transparent)
+                .combinedClickable(
+                    role = Role.RadioButton,
+                    onClick = onSelect,
+                    onLongClick = { menuExpanded = true },
+                )
+                .heightIn(min = 66.dp)
+                .padding(horizontal = 14.dp, vertical = 11.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(20.dp)
+                    .clip(CircleShape)
+                    .border(1.5.dp, if (selected) DarkBottom else InkMuted, CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (selected) {
+                    Box(Modifier.size(10.dp).clip(CircleShape).background(DarkBottom))
+                }
+            }
+            Spacer(Modifier.width(14.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = profile.name,
+                    color = foreground,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(3.dp))
+                Text(
+                    text = if (selected) "当前线路" else "备用线路",
+                    color = secondary,
+                    fontSize = 13.sp,
+                )
+            }
+            if (selected) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_check),
+                    contentDescription = null,
+                    tint = DarkBottom,
+                    modifier = Modifier.size(20.dp),
+                )
+            } else {
+                Text("—", color = InkMuted, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+            }
+        }
+        if (!selected) MinimalDivider()
+    }
+    DropdownMenu(
+        expanded = menuExpanded,
+        onDismissRequest = { menuExpanded = false },
+    ) {
+        DropdownMenuItem(
+            text = { Text("编辑参数", color = Ink) },
+            onClick = {
+                menuExpanded = false
+                onEdit()
+            },
+        )
+        DropdownMenuItem(
+            text = { Text("重命名", color = Ink) },
+            onClick = {
+                menuExpanded = false
+                onRename()
+            },
+        )
+        DropdownMenuItem(
+            text = { Text("删除", color = Danger) },
+            onClick = {
+                menuExpanded = false
+                onDelete()
+            },
+        )
+    }
+}
+
+@Composable
+private fun MinimalSplitRow(summary: String, onClick: () -> Unit) {
+    MinimalDivider()
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(42.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(SoftSurface),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                painter = painterResource(R.drawable.ic_apps),
+                contentDescription = null,
+                tint = Ink,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+        Spacer(Modifier.width(14.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text("分应用代理", color = Ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(3.dp))
+            Text(summary, color = InkMuted, fontSize = 13.sp)
+        }
+        MinimalChevron()
+    }
+}
+
+@Composable
+private fun MinimalGroupLabel(label: String) {
+    Text(
+        text = label,
+        color = InkMuted,
+        fontSize = 12.sp,
+        fontWeight = FontWeight.SemiBold,
+        letterSpacing = 2.sp,
+        modifier = Modifier.padding(top = 26.dp, bottom = 6.dp),
+    )
+}
+
+@Composable
+private fun MinimalGroup(content: @Composable () -> Unit) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        MinimalDivider()
+        content()
+    }
+}
+
+@Composable
+private fun MinimalActionRow(
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit,
+) {
+    Column {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(role = Role.Button, onClick = onClick)
+                .padding(vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(title, color = Ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.height(3.dp))
+                Text(subtitle, color = InkMuted, fontSize = 13.sp)
+            }
+            MinimalChevron()
+        }
+        MinimalDivider()
+    }
+}
+
+@Composable
+private fun MinimalSwitchRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    Column {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(title, color = Ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.height(3.dp))
+                Text(subtitle, color = InkMuted, fontSize = 13.sp)
+            }
+            Switch(checked = checked, onCheckedChange = onCheckedChange)
+        }
+        MinimalDivider()
+    }
+}
+
+@Composable
+private fun MinimalSegmented(selected: ThemeMode, onSelected: (ThemeMode) -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(SoftSurface)
+            .padding(3.dp),
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        listOf(
+            ThemeMode.LIGHT to "浅色",
+            ThemeMode.DARK to "深色",
+            ThemeMode.SYSTEM to "跟随系统",
+        ).forEach { (mode, label) ->
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 38.dp)
+                    .clip(RoundedCornerShape(9.dp))
+                    .background(if (selected == mode) CardSurface else Color.Transparent)
+                    .clickable(role = Role.Button) { onSelected(mode) },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    label,
+                    color = if (selected == mode) Ink else InkMuted,
+                    fontSize = 14.sp,
+                    fontWeight = if (selected == mode) FontWeight.Bold else FontWeight.Medium,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun MinimalChevron() {
+    Icon(
+        painter = painterResource(R.drawable.ic_chevron_right),
+        contentDescription = null,
+        tint = InkMuted,
+        modifier = Modifier.size(18.dp),
+    )
+}
+
+@Composable
+private fun MinimalDivider(color: Color = CardBorder) {
+    Box(Modifier.fillMaxWidth().height(1.dp).background(color))
+}
+
+@Composable
+private fun MinimalVerticalDivider() {
+    Box(Modifier.width(1.dp).fillMaxHeight().background(CardBorder))
+}
+
+@Composable
+private fun MinimalMetric(
+    label: String,
+    value: String,
+    sub: String,
+    modifier: Modifier = Modifier,
+    tint: Color = Ink,
+) {
+    Column(modifier = modifier.padding(top = 18.dp, bottom = 4.dp)) {
+        Text(label, color = InkMuted, fontSize = 12.sp, maxLines = 1)
+        Spacer(Modifier.height(7.dp))
+        Text(
+            text = value,
+            color = tint,
+            fontSize = 24.sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = (-0.7).sp,
+            maxLines = 1,
+            style = TextStyle(fontFeatureSettings = "tnum"),
+        )
+        Spacer(Modifier.height(5.dp))
+        Text(sub, color = InkMuted, fontSize = 12.sp, maxLines = 1)
+    }
+}
+
+@Composable
+private fun MinimalSectionHead(title: String, trailing: String) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 28.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.Bottom,
+    ) {
+        Text(title, color = Ink, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.weight(1f))
+        Text(trailing, color = InkMuted, fontSize = 13.sp)
+    }
+}
+
+@Composable
+private fun MinimalValueRow(title: String, subtitle: String, value: String) {
+    Column {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 60.dp)
+                .padding(vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(title, color = Ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.height(3.dp))
+                Text(subtitle, color = InkMuted, fontSize = 13.sp)
+            }
+            Text(
+                text = value,
+                color = Ink,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold,
+                style = TextStyle(fontFeatureSettings = "tnum"),
+            )
+        }
+        MinimalDivider()
+    }
+}
+
+@Composable
+private fun MinimalTrackRow(path: EnginePathStat) {
+    val loss = path.lossPercent ?: 0.0
+    val quality = if (path.active) (1f - (loss / 100.0)).toFloat().coerceIn(0f, 1f) else 0f
+    Column {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                "轨道 ${path.id + 1}",
+                color = Ink,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.width(52.dp),
+            )
+            Text(
+                if (path.active) "活跃" else "未活跃",
+                color = if (path.active) Ink else InkMuted,
+                fontSize = 12.sp,
+                fontWeight = if (path.active) FontWeight.SemiBold else FontWeight.Normal,
+                modifier = Modifier.width(40.dp),
+            )
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .height(3.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(CardBorder),
+            ) {
+                Box(
+                    Modifier
+                        .fillMaxWidth(quality)
+                        .height(3.dp)
+                        .background(Ink)
+                )
+            }
+            Spacer(Modifier.width(12.dp))
+            Text(
+                text = if (path.active) {
+                    path.minRttMs?.let { "$it ms · ${String.format(java.util.Locale.US, "%.1f%%", loss)}" } ?: "—"
+                } else {
+                    "—"
+                },
+                color = InkMuted,
+                fontSize = 13.sp,
+                style = TextStyle(fontFeatureSettings = "tnum"),
+                maxLines = 1,
+            )
+        }
+        MinimalDivider()
+    }
+}
+
+@Composable
+private fun MinimalRateChart(down: List<Float>, up: List<Float>) {
+    val gridColor = CardBorder
+    val downColor = Ink
+    val upColor = InkMuted.copy(alpha = 0.38f)
+    Canvas(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(92.dp)
+    ) {
+        val w = size.width
+        val h = size.height
+        for (i in 1..3) {
+            drawLine(
+                color = gridColor,
+                start = Offset(0f, h * i / 4f),
+                end = Offset(w, h * i / 4f),
+                strokeWidth = 1.dp.toPx(),
+            )
+        }
+        val maxValue = ((down.maxOrNull() ?: 0f).coerceAtLeast(up.maxOrNull() ?: 0f)).coerceAtLeast(1f)
+        fun drawSeries(values: List<Float>, color: Color, width: Float, dashed: Boolean) {
+            if (values.isEmpty()) return
+            val points = if (values.size == 1) listOf(values[0], values[0]) else values
+            val path = Path()
+            points.forEachIndexed { index, value ->
+                val x = w * index / (points.size - 1).toFloat()
+                val y = h * (1f - (value / maxValue).coerceIn(0f, 1f))
+                if (index == 0) path.moveTo(x, y) else path.lineTo(x, y)
+            }
+            drawPath(
+                path = path,
+                color = color,
+                style = Stroke(
+                    width = width,
+                    cap = StrokeCap.Round,
+                    pathEffect = if (dashed) PathEffect.dashPathEffect(floatArrayOf(7.dp.toPx(), 7.dp.toPx())) else null,
+                ),
+            )
+        }
+        drawSeries(down, downColor, 2.dp.toPx(), false)
+        drawSeries(up, upColor, 1.6.dp.toPx(), true)
+    }
+}
+
+@Composable
+private fun rememberConnectionDuration(connected: Boolean): String {
+    var since by remember { mutableStateOf<Long?>(null) }
+    var now by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(connected) {
+        if (!connected) {
+            since = null
+            return@LaunchedEffect
+        }
+        since = System.currentTimeMillis()
+        while (true) {
+            now = System.currentTimeMillis()
+            delay(1000)
+        }
+    }
+    return since?.let { formatDuration(now - it) } ?: "—"
 }
 
 @Composable
@@ -3180,19 +4308,23 @@ private enum class SettingsPage {
 }
 
 @Composable
-private fun SettingsPanel(profile: TunnelProfile?, onDismiss: () -> Unit) {
-    var page by remember { mutableStateOf(SettingsPage.HOME) }
+private fun SettingsPanel(
+    profile: TunnelProfile?,
+    initialPage: SettingsPage = SettingsPage.HOME,
+    onDismiss: () -> Unit,
+) {
+    var page by remember { mutableStateOf(initialPage) }
     when (page) {
         SettingsPage.HOME -> SettingsHome(
             onDismiss = onDismiss,
             onOpen = { page = it },
         )
-        SettingsPage.VERSION -> VersionPanel(profile, onDismiss = { page = SettingsPage.HOME })
-        SettingsPage.LOGS -> LogsPanel(onDismiss = { page = SettingsPage.HOME })
-        SettingsPage.PARAMS -> ParamsPanel(profile, onDismiss = { page = SettingsPage.HOME })
-        SettingsPage.QUICK -> QuickActionsPanel(onDismiss = { page = SettingsPage.HOME })
-        SettingsPage.APPEARANCE -> AppearancePanel(onDismiss = { page = SettingsPage.HOME })
-        SettingsPage.ABOUT -> AboutPanel(onDismiss = { page = SettingsPage.HOME })
+        SettingsPage.VERSION -> VersionPanel(profile, onDismiss = onDismiss)
+        SettingsPage.LOGS -> LogsPanel(onDismiss = onDismiss)
+        SettingsPage.PARAMS -> ParamsPanel(profile, onDismiss = onDismiss)
+        SettingsPage.QUICK -> QuickActionsPanel(onDismiss = onDismiss)
+        SettingsPage.APPEARANCE -> AppearancePanel(onDismiss = onDismiss)
+        SettingsPage.ABOUT -> AboutPanel(onDismiss = onDismiss)
     }
 }
 

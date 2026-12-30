@@ -1,8 +1,8 @@
 {
-  "versionName": "1.0.19",
-  "versionCode": 31048,
+  "versionName": "1.0.20",
+  "versionCode": 31049,
   "coreVersion": "313.71",
-  "apkUrl": "https://github.com/zihaocx/tsubasa-android/releases/download/v1.0.19/Tsubasa-1.0.19-arm64-release.apk",
-  "sha256": "39cd680c990eb1d146a9d0ca4c8d374c50db20d8a8f130b269c4b45290bcb2e5",
-  "notes": "核心升级 tsubasa 313.71：修复 313.43 及之前版本的服务端安全漏洞，包含 QUIC look/内存/路由修复、首个站点连接加速和等待丢包内存优化；服务端脚本同步 313.71。"
+  "apkUrl": "https://github.com/zihaocx/tsubasa-android/releases/download/v1.0.20/Tsubasa-1.0.20-arm64-release.apk",
+  "sha256": "a28b21ca3fe24b9efd10f0c7b9720ced9870f16d45e11643f404f2ae9fe6c0fc",
+  "notes": "黑白极简 UI 重设计：三页底部导航（运行/节点/设置），大号延迟中心、扁平指标带、细线速率图、反色节点连接面板、线路单选行、扁平设置分组、版本/关于/日志/参数子页。"
 }

@@ -18,7 +18,7 @@ object AppSettings {
     private const val KEY_POWER_SAVING = "power_saving"
 
     private lateinit var prefs: SharedPreferences
-    val themeMode = MutableStateFlow(ThemeMode.DARK)
+    val themeMode = MutableStateFlow(ThemeMode.LIGHT)
     val autoConnectOnBoot = MutableStateFlow(false)
     val powerSaving = MutableStateFlow(false)
 
@@ -28,7 +28,7 @@ object AppSettings {
         prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         themeMode.value = ThemeMode.entries.firstOrNull {
             it.stored == prefs.getString(KEY_THEME, null)
-        } ?: ThemeMode.DARK
+        } ?: ThemeMode.LIGHT
         autoConnectOnBoot.value = prefs.getBoolean(KEY_BOOT_CONNECT, false)
         powerSaving.value = prefs.getBoolean(KEY_POWER_SAVING, false)
     }

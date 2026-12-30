@@ -14,11 +14,11 @@
 
 ## 下载 APK
 
-- **当前版本：1.0.19（versionCode 31048）**
-- 仓库内直接下载：[Tsubasa-1.0.19-arm64-release.apk](Tsubasa-1.0.19-arm64-release.apk)
-- GitHub Release：[v1.0.19](https://github.com/zihaocx/tsubasa-android/releases/tag/v1.0.19)
+- **当前版本：1.0.20（versionCode 31049）**
+- 仓库内直接下载：[Tsubasa-1.0.20-arm64-release.apk](Tsubasa-1.0.20-arm64-release.apk)
+- GitHub Release：[v1.0.20](https://github.com/zihaocx/tsubasa-android/releases/tag/v1.0.20)
 - 平台：Android 8.0+，arm64-v8a
-- 签名：Release 构建，沿用既有安装证书（SHA-256 `d1473787e7377671928da503f7fa7464dda74e3fb0c3147098f41afd78873004`）；APK SHA-256：`39cd680c990eb1d146a9d0ca4c8d374c50db20d8a8f130b269c4b45290bcb2e5`
+- 签名：Release 构建，沿用既有安装证书（SHA-256 `d1473787e7377671928da503f7fa7464dda74e3fb0c3147098f41afd78873004`）；APK SHA-256：`a28b21ca3fe24b9efd10f0c7b9720ced9870f16d45e11643f404f2ae9fe6c0fc`
 
 
 ## 目录
@@ -136,7 +136,7 @@ curl -fsSL https://raw.githubusercontent.com/zihaocx/tsubasa-android/main/server
 ## App 使用
 
 1. 安装 `dist/Tsubasa-<version>-arm64-release.apk`（或发给你的构建产物）；
-2. 打开 App，点右上角 `+` → 粘贴链接 → 导入；
+2. 打开 App，进入「节点」页，点右上角「导入」→ 粘贴链接 → 导入；
 3. 选中线路，点圆形电源按钮；首次会弹出 Android VPN 授权；
 4. 点线路右侧的铅笔图标可以修改节点名称，保存后列表和主卡片立即更新；
 5. 主卡片下方的“分应用代理”条带可设置“全部 / 仅所选 / 排除所选”，勾选需要路由或绕过的应用；修改后断开重连生效；
@@ -144,9 +144,11 @@ curl -fsSL https://raw.githubusercontent.com/zihaocx/tsubasa-android/main/server
 
 注册了 `tsubasa://import` deep link：终端/浏览器里点链接也能打开 App 并预填导入框。链接本身是明文 Base64 的 JSON，不是加密数据；App 只保存在应用私有 SharedPreferences，`allowBackup=false`，不会写日志。
 
-## 深海翼主题
+## 黑白极简主题
 
-界面采用与 Logo 同源的深海军蓝 + 青→紫渐变：连接环整环可点，断开/连接中/已连接分别使用灰蓝、青色旋转弧和绿色辉光；主页只保留连接环、参数胶囊、线路列表和分应用代理入口，日志、连接参数、外观和关于移入设置页。设置页显示 App/核心版本并可检查官方核心与客户端更新。
+界面改为纸白/墨黑配色：去掉蓝紫渐变、彩色大圆和悬浮阴影，用字号、字重、留白与 1px 分隔线组织信息。运行页以大号延迟数字为视觉中心，下面压缩为健康分、丢包/FEC/传输指标带、细线速率图、累计流量和多路径轨道；节点页使用黑底反色的连接面板和单选线路行；设置页按“连接 / 通用 / 关于”分组为扁平列表。深色模式整体反转，节点面板在深色下变为白底黑字。
+
+三页底部导航为“运行 / 节点 / 设置”，外观支持浅色、深色、跟随系统，默认浅色；设置子页（日志、参数、版本、关于）保持原有功能并沿用黑白配色。
 
 ## 线路切换
 
@@ -154,7 +156,7 @@ curl -fsSL https://raw.githubusercontent.com/zihaocx/tsubasa-android/main/server
 
 ## 设置与客户端更新
 
-右上角“设置”页面会显示 App 版本和当前内置的 tsubasa 核心版本，并可检查官方最新核心。客户端更新清单为仓库根目录的 `update.json`：发现新版客户端时，页面会下载对应 APK、校验 SHA-256 并调起 Android 系统安装器。核心和桥接代码仍需随 APK 构建后发布，更新是完整 App 更新。
+设置页会显示 App 版本和当前内置的 tsubasa 核心版本，并可检查官方最新核心。客户端更新清单为仓库根目录的 `update.json`：发现新版客户端时，页面会下载对应 APK、校验 SHA-256 并调起 Android 系统安装器。核心和桥接代码仍需随 APK 构建后发布，更新是完整 App 更新。
 
 ## 网络切换与自动重连
 
@@ -181,11 +183,11 @@ VPS 安装脚本固定下载 tsubasa `313.71`，生成的 `tsubasa://` 链接会
 
 ## 外观
 
-设置 → 外观支持“深海翼（深色）”“浅色”“跟随系统”，选择后立即生效并持久化；状态栏/导航栏图标会随主题切换。
+设置 → 外观支持“浅色”“深色”“跟随系统”，选择后立即生效并持久化；状态栏/导航栏图标会随主题切换。
 
 ## 简约运行遥测页
 
-App 默认进入“运行”页，使用大面积留白和卡片展示：公网丢包、FEC 补回、应用层丢包、链路评分/抖动、实时速率折线、当前/最低延迟、PMTU、累计上下行、运行时间，以及 4 条多路径轨道的 RTT/丢包。底部导航为“运行 / 节点 / 设置”，设置页和原连接环仍在“节点”页。
+App 默认进入“运行”页，使用大面积留白和细分隔线展示：当前/最低延迟、链路评分、应用层丢包、公网丢包、FEC 补回、传输通道/PMTU、实时上下行速率、累计流量和多路径轨道。底部导航为“运行 / 节点 / 设置”，原连接按钮移入“节点”页的反色连接面板。
 
 为了支持这些指标，Go 引擎统计新增 `sent`、`maxWire`、`jitterMs`，并保留 `recovered`、`paths` 等字段。应用从 peer sent 与 delivered 计算应用层丢包，从 recovered 与丢包前后计数计算 FEC 补回率；无法获得的数据显示 `—`，不伪造数值。
 
