@@ -1,8 +1,8 @@
 {
-  "versionName": "1.0.20",
-  "versionCode": 31049,
+  "versionName": "1.0.21",
+  "versionCode": 31050,
   "coreVersion": "313.71",
-  "apkUrl": "https://github.com/zihaocx/tsubasa-android/releases/download/v1.0.20/Tsubasa-1.0.20-arm64-release.apk",
-  "sha256": "a28b21ca3fe24b9efd10f0c7b9720ced9870f16d45e11643f404f2ae9fe6c0fc",
-  "notes": "黑白极简 UI 重设计：三页底部导航（运行/节点/设置），大号延迟中心、扁平指标带、细线速率图、反色节点连接面板、线路单选行、扁平设置分组、版本/关于/日志/参数子页。"
+  "apkUrl": "https://github.com/zihaocx/tsubasa-android/releases/download/v1.0.21/Tsubasa-1.0.21-arm64-release.apk",
+  "sha256": "b0e337969845a8614f94bffe8687421869f248b3e3b058b3882c9a8358654ba5",
+  "notes": "客户端图标更新为最新翅膀图标：自适应启动图标支持浅色/深色背景与 Android 13 单色图标，通知图标、快捷磁贴和品牌 logo 同步更新。"
 }
