@@ -7,10 +7,10 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"net"
 	"net/netip"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -338,20 +338,5 @@ func openHostJournal(path string, boot int64, snapshot func() (map[routeSpec]boo
 // one of its interfaces but tunName is on. The route there is narrower than any of a
 // tunnel's, and one of its own by the gateway would only be a detour.
 func Near(tunName string, a netip.Addr) bool {
-	if a.IsLoopback() {
-		return true
-	}
-	ifaces, _ := net.Interfaces()
-	for _, ifc := range ifaces {
-		if ifc.Name == tunName || ifc.Flags&net.FlagUp == 0 {
-			continue
-		}
-		addrs, _ := ifc.Addrs()
-		for _, on := range addrs {
-			if p, err := netip.ParsePrefix(on.String()); err == nil && p.Contains(a) {
-				return true
-			}
-		}
-	}
-	return false
+	return a.IsLoopback() || slices.ContainsFunc(netsBut(tunName), func(p netip.Prefix) bool { return p.Contains(a) })
 }

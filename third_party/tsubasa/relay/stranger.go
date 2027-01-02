@@ -13,11 +13,23 @@ import (
 // (netcfg.SetupServer), until undo. With cfg, the server's, the ports of the host that no
 // program has lead to it too, where it listens on one alone, at every address.
 func SetupHost(conn packetWire, cfg *Config) (undo func()) {
-	ports := udpPorts(conn)
+	ports, tcp := udpPorts(conn), []uint16(nil)
+	if fakes := fakesOf(conn); len(fakes) > 0 {
+		tcp = fakes[0].ports() // the others are of another family
+	}
 	at, _ := conn.LocalAddr().(*net.UDPAddr)
-	rules := netcfg.SetupServer(ports, cfg != nil && len(ports) == 1 && at != nil && at.IP.IsUnspecified())
+	lends := cfg != nil && len(ports) == 1 && at != nil && at.IP.IsUnspecified()
+	var lent []uint16
+	if lends {
+		if len(cfg.Spare) == 0 {
+			cfg.Spare = SparePorts()
+		}
+		lent = cfg.Spare
+	}
+	rules := netcfg.SetupServer(ports, tcp, lends, lent)
 	if cfg != nil {
-		cfg.FreePorts = rules.ByFreePort()
+		cfg.FreePorts, cfg.ByLent = rules.ByFreePort(), rules.ByLent
+		cfg.Garbles = !netcfg.Reckons()
 	}
 	return rules.Undo
 }

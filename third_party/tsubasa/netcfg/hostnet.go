@@ -31,15 +31,6 @@ func linuxIPv6SinkArgs(tun string, add bool) []string {
 	return []string{"-6", "route", verb, GlobalIPv6, "dev", tun, "metric", "1"}
 }
 
-// windowsIPv6SinkArgs is the same for netsh; the route lives in the active store
-// only and goes when the adapter does.
-func windowsIPv6SinkArgs(tunIndex int, add bool) []string {
-	if add {
-		return []string{"interface", "ipv6", "add", "route", "prefix=" + GlobalIPv6, "interface=" + strconv.Itoa(tunIndex), "store=active"}
-	}
-	return []string{"interface", "ipv6", "delete", "route", "prefix=" + GlobalIPv6, "interface=" + strconv.Itoa(tunIndex), "store=active"}
-}
-
 // linuxTunCommands are the `ip` invocations that give a TUN its addresses and
 // MTU and bring it up. An IPv6 address goes on without duplicate address
 // detection: nobody else is on a TUN, and the address would wait a second or

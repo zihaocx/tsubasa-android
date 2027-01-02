@@ -6,12 +6,14 @@ import (
 	"math"
 	mrand "math/rand/v2"
 	"net"
+	"net/netip"
 	"runtime/debug"
 	"slices"
 	"time"
 
 	"github.com/AFK-in-RL/tsubasa/crypto"
 	"github.com/AFK-in-RL/tsubasa/link"
+	"github.com/AFK-in-RL/tsubasa/memory"
 )
 
 // Under the QUIC look a flow is a browser's connection, and lives as one does (Chrome 159's, 158
@@ -36,6 +38,9 @@ import (
 var ( // tests shorten them
 	flowSays = 27 * time.Second // a flow with something open says something after so long a silence
 	flowOver = 29 * time.Second // and one with nothing open is over
+	// One that the server began is not, for another that this end begins is cut, and there it goes on after a silence of 198 s, as measured,
+	// and not after one of 328.
+	flowStays = 3 * time.Minute
 )
 
 const (
@@ -79,10 +84,28 @@ func (s *Server) streamsOf(ss *serverSession) *serverStreams {
 	return nil
 }
 
+// cam is the last flows of a path that came back, to be found by their address: the one in use, and those that stand by for it (flows.go).
+type cam [5]netip.AddrPort
+
+func (b *cam) has(from netip.AddrPort) bool { return b != nil && slices.Contains(b[:], from) }
+
 // cameBack notes that the flow from addr is one come back, of the path.
 func (ss *serverSession) cameBack(path uint8, addr *net.UDPAddr) {
-	if from := addr.AddrPort(); int(path) < len(ss.back) {
-		ss.back[path].Store(&from)
+	if int(path) >= len(ss.back) {
+		return
+	}
+	for from := addr.AddrPort(); ; {
+		was := ss.back[path].Load()
+		if was.has(from) {
+			return
+		}
+		now := cam{from}
+		if was != nil {
+			copy(now[1:], was[:])
+		}
+		if ss.back[path].CompareAndSwap(was, &now) {
+			return
+		}
 	}
 }
 
@@ -118,6 +141,54 @@ func (s *Server) tooMany(asleep []*serverSession) []*serverSession {
 		}
 	}
 	return nil
+}
+
+// sessionTakes is what a session takes of memory before anything has gone on it, about.
+const sessionTakes = 100 << 10
+
+// mostSessions is how many there is room for: those that take half of the memory there is for this program.
+func mostSessions() int {
+	if most := memory.Limit(); most < math.MaxInt64 {
+		return int(most / 2 / sessionTakes)
+	}
+	return 10000 // a gigabyte of them, where nobody says how much there is
+}
+
+// evict gives up sessions for one that comes, where there are as many as there is room for: the victims are a sixteenth of all, of
+// the client that has the most of them. First go those that it asked for and never came on, and then those silent for
+// the longest. Who has a key can ask for one after another as fast as they are answered, and so it is his own that go.
+func (s *Server) evict() {
+	most := mostSessions()
+	s.mu.Lock()
+	if len(s.sessions) < most {
+		s.mu.Unlock()
+		return
+	}
+	var has []*serverSession
+	of := map[*serverKey][]*serverSession{}
+	for _, ss := range s.sessions {
+		if of[ss.key] = append(of[ss.key], ss); len(of[ss.key]) > len(has) {
+			has = of[ss.key]
+		}
+	}
+	s.mu.Unlock()
+	heard := func(ss *serverSession) time.Time {
+		ss.mu.Lock()
+		defer ss.mu.Unlock()
+		if !ss.came {
+			return ss.last.Add(-keptFor)
+		}
+		return ss.last
+	}
+	slices.SortFunc(has, func(a, b *serverSession) int { return heard(a).Compare(heard(b)) })
+	has = slices.DeleteFunc(has[:min(len(has), most/16+1)], func(ss *serverSession) bool { return !s.takeOut(ss) })
+	for _, ss := range has {
+		if st := s.streamsOf(ss); st != nil {
+			st.conn.Drop()
+		}
+	}
+	s.closeSession(has...)
+	s.cfg.logf("there are %d sessions, as many as there is room for: %d are given up, of the client that has the most", most, len(has))
 }
 
 // forgetResting ends the half of the sessions at rest that have been for the longest, and says how

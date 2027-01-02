@@ -36,7 +36,9 @@ func (s served) links(at string) ([]string, error) {
 		if _, port, err = net.SplitHostPort(s.listen); err != nil {
 			return nil, err
 		}
-		port, _, _ = strings.Cut(port, "-") // of a range, the first: the server tells its clients the others
+		if i := strings.IndexAny(port, "-,"); i > 0 {
+			port = port[:i] // of several, the first: the server tells its clients the others
+		}
 	}
 	v4, v6, err := netcfg.TunAddrs(s.tunAddr)
 	if err != nil {
@@ -48,7 +50,10 @@ func (s served) links(at string) ([]string, error) {
 	}
 	if s.look != "" {
 		node.Look, node.Hello = s.look, "browser"
-		node.SNI, _, _ = net.SplitHostPort(s.lookSite)
+		// A site of the server's own, given by its address, has no name to ask for: the client chooses one.
+		if site, _, _ := net.SplitHostPort(s.lookSite); strings.Contains(site, ".") && net.ParseIP(site) == nil {
+			node.SNI = site
+		}
 	} else {
 		node.Obfs, node.ObfsPrefix = true, "tls"
 	}
@@ -60,14 +65,20 @@ func (s served) links(at string) ([]string, error) {
 		if s.password == "" {
 			return nil, errors.New("there is no password to put in a link")
 		}
-		if v4.IsValid() {
+		var ips []string
+		for _, own := range []netip.Prefix{v4, v6} {
+			if !own.IsValid() || !v4.IsValid() { // with IPv6 alone no yamabiko can do
+				continue
+			}
 			// The one client's address; of several, their network, in which each
 			// yamabiko picks itself one.
-			node.IP = netip.PrefixFrom(v4.Addr().Next(), v4.Bits()).String()
+			ip := netip.PrefixFrom(own.Addr().Next(), own.Bits())
 			if s.multi {
-				node.IP = v4.Masked().String()
+				ip = own.Masked()
 			}
+			ips = append(ips, ip.String())
 		}
+		node.IP = strings.Join(ips, ",")
 		l, err := link(node)
 		return []string{l}, err
 	}

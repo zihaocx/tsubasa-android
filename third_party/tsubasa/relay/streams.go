@@ -235,7 +235,7 @@ func (c Config) datagramOf(l *link.Link, token uint32, stream uint64, p []byte) 
 		return nil, true
 	}
 	wires, err := l.Encode(datagramPacket(token, stream, p))
-	return wires, err == nil
+	return wires, err != link.ErrNotReady // for whatever else it may be, the next one may go
 }
 
 func (s *Server) sendDatagrams(ss *serverSession, token uint32, stream uint64, ps [][]byte) bool {
@@ -288,6 +288,9 @@ func (s *Server) newServerStreams(ctx context.Context, k streamKey, ss *serverSe
 	}
 	s.keepOpenPaths(ss.key, addr)
 	resume, level := s.recallPath(ss.key, addr, time.Now())
+	if r := ss.link.Line(); r != nil && level != 0 {
+		resume, level = r, -1 // the client has been here before, and what is remembered is of its neighbours
+	}
 	s.endStreams(ss, k)
 	s.streamMu.Lock()
 	defer s.streamMu.Unlock()
@@ -341,6 +344,11 @@ func (s *Server) streamConfig(st *serverStreams, token uint32) rstream.Config {
 			return 0
 		},
 		Paths: func(room []rstream.Path) ([]rstream.Path, int) { return st.path.of(st.link(), room) },
+		Measured: func(m rstream.Stats) {
+			if r, ok := measuredOf(m); ok && st.link() != nil {
+				st.link().SayLine(r)
+			}
+		},
 		Reporting: func(path uint8, again bool) {
 			if l := st.link(); l != nil {
 				l.ReportNow(path, again)
@@ -365,8 +373,6 @@ func (s *Server) streamConfig(st *serverStreams, token uint32) rstream.Config {
 		TailRepair:   !s.cfg.NoTailRepair,
 		StreamWindow: s.cfg.StreamWindow,
 		ConnWindow:   s.cfg.ConnWindow,
-		SendBuffer:   s.cfg.StreamSendBuffer,
-		SendTotal:    s.cfg.StreamSendTotal,
 		Room:         s.cfg.StreamRoom,
 		Logf:         s.cfg.logf,
 	}
@@ -445,7 +451,16 @@ func (s *Server) sendStreamBatch(st *serverStreams, path uint8, token uint32, pk
 	if s.toOutsider(ss, ws, peer) {
 		return firstErr
 	}
-	ask := s.joins.try(ss.link, ws, s.cfg.logf)
+	j, logf := s.joins, s.cfg.logf
+	if s.cfg.Garbles {
+		to := peer
+		if a := ss.pathAddr(path); path != 0 && a != nil {
+			to = a
+		}
+		j, logf = ss.joinsTo(path, to), func(string, ...any) {}
+		st.batch.by(j)
+	}
+	ask := j.try(ss.link, ws, logf)
 	st.wires, st.addrs = st.wires[:0], st.addrs[:0]
 	for _, w := range ws {
 		to := ss.leaving(w[wrapRoom:], peer)
@@ -457,7 +472,7 @@ func (s *Server) sendStreamBatch(st *serverStreams, path uint8, token uint32, pk
 		st.wires, st.addrs = append(st.wires, w), append(st.addrs, to)
 	}
 	err := st.batch.write(st.wires, st.addrs, ss.link.PeerAnnounced(crypto.Cap312))
-	s.joins.done()
+	j.done()
 	if err != nil {
 		return err
 	}
@@ -708,7 +723,8 @@ func (s *Server) ferries(str someDatagrams, f *flow) {
 
 // dialTarget connects where a stream asks to go, resolving names here at the
 // server. It will not connect to the server's own loopback, link-local or
-// unspecified addresses: a stream is someone else's request, and those are the
+// unspecified addresses, or to where a cloud tells the host what is for that alone
+// (hostsOwn): a stream is someone else's request, and those are the
 // server's private business. Nor, unless clients are to reach each other, to
 // an inner address a client holds.
 func (s *Server) dialTarget(network string) func(context.Context, string) (net.Conn, error) {
@@ -736,7 +752,7 @@ func refuseLocalTarget(_, address string, _ syscall.RawConn) error {
 		return err
 	}
 	a := ap.Addr().Unmap()
-	if a.IsLoopback() || a.IsUnspecified() || a.IsLinkLocalUnicast() || a.IsMulticast() {
+	if a.IsLoopback() || a.IsUnspecified() || a.IsLinkLocalUnicast() || a.IsMulticast() || hostsOwn(a) {
 		return fmt.Errorf("refusing a stream to %v", a)
 	}
 	return nil
@@ -745,7 +761,7 @@ func refuseLocalTarget(_, address string, _ syscall.RawConn) error {
 // splice joins a flow's stream to its connection until they are over, or the server stands
 // still.
 func (s *Server) splice(f *flow) {
-	if !ferry.JoinUntil(counted{f.str, f}, f.conn, stands) {
+	if !ferry.JoinUntil(counted{f.str, f, s}, f.conn, stands) {
 		s.closeFlow(f)
 	}
 }
@@ -864,16 +880,40 @@ func (c *Client) OpenUDP(addr string) (DatagramFlow, error) {
 	if !c.DatagramsAvailable() {
 		return nil, ErrNoStreams
 	}
-	return c.open(udpPrefix + addr)
+	return c.open(udpPrefix+addr, false)
 }
 
-func (c *Client) open(addr string) (s *rstream.Stream, err error) {
+// lasts is a client whose streams go after all others; datagrams go as they come.
+type lasts struct{ *Client }
+
+// Last is the client for what is to have what all else by it leaves (stream.Conn.OpenLast).
+func (c *Client) Last() Transport { return lasts{c} }
+
+func (c lasts) OpenStream(addr string) (net.Conn, error) {
+	if !c.StreamsAvailable() {
+		return nil, ErrNoStreams
+	}
+	return c.open(addr, true)
+}
+
+func (c lasts) OpenNamed(resolver netip.AddrPort, addr string) (net.Conn, error) {
+	if !c.NamesAvailable() {
+		return nil, ErrNoStreams
+	}
+	return c.open(atResolver(resolver, addr), true)
+}
+
+func (c *Client) open(addr string, last bool) (s *rstream.Stream, err error) {
 	for range 2 { // the first may end just then: a rest has (restStreams)
 		cs := c.streamConn()
 		if cs == nil {
 			return nil, ErrNoStreams
 		}
-		if s, err = cs.conn.Open(addr); !errors.Is(err, rstream.ErrClosed) {
+		opens := cs.conn.Open
+		if last {
+			opens = cs.conn.OpenLast
+		}
+		if s, err = opens(addr); !errors.Is(err, rstream.ErrClosed) {
 			break
 		}
 	}
@@ -887,7 +927,7 @@ func (c *Client) OpenStream(addr string) (net.Conn, error) {
 	if !c.StreamsAvailable() {
 		return nil, ErrNoStreams
 	}
-	return c.open(addr)
+	return c.open(addr, false)
 }
 
 // StreamsOpen counts the streams open on the client's stream connection.
@@ -972,6 +1012,7 @@ func (c *Client) streamConn() *clientStreams {
 		},
 		Reads312:     has(crypto.Cap312),
 		Reads310:     has(crypto.Cap310),
+		Lasts:        has(crypto.CapLast),
 		Reserve:      c.streamReserve(),
 		IdleTimeout:  streamsWait(c.currentLink()),
 		Keepalive:    c.streamBeat,
@@ -979,8 +1020,6 @@ func (c *Client) streamConn() *clientStreams {
 		TailRepair:   !c.cfg().NoTailRepair,
 		StreamWindow: c.cfg().StreamWindow,
 		ConnWindow:   c.cfg().ConnWindow,
-		SendBuffer:   c.cfg().StreamSendBuffer,
-		SendTotal:    c.cfg().StreamSendTotal,
 		Room:         c.cfg().StreamRoom,
 		Learned:      c.learned[server],
 		Carried:      &c.onStreams,

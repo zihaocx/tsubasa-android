@@ -1,20 +1,16 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
 // Package crypto is tsubasa's session layer: a one-round-trip authenticated key
-// exchange followed by an AEAD-sealed data channel. It is built from audited
-// standard-library primitives -- X25519 (crypto/ecdh), HKDF-SHA256
-// (crypto/hkdf) and AES-256-GCM (crypto/aes + crypto/cipher) -- but for
-// AES-256-GCM on processors with wide AES instructions, which is this
-// project's own (internal/vaes).
+// exchange followed by an AEAD-sealed data channel. It is built from X25519
+// (crypto/ecdh) and ML-KEM-768 (crypto/mlkem), HKDF-SHA256 (crypto/hkdf) and
+// AES-256-GCM (crypto/aes and crypto/cipher, and internal/vaes on processors
+// with wide AES instructions).
 //
-// SECURITY NOTE. The hand-written part is only the *choreography* below (which
-// public keys get mixed into which HKDF call, the replay window, the handshake
-// framing). That is the part most likely to harbour a bug, so it is kept small
-// and commented. The shape is deliberately WireGuard-like (ephemeral X25519 for
-// forward secrecy, a pre-shared key mixed into the KDF for authentication and
-// to resist a weak ephemeral RNG). If you extend it, get the change reviewed --
-// do not, for example, derive two directions' keys without the direction label,
-// or advance the replay window before the AEAD has authenticated the packet.
+// The shape is like WireGuard's: ephemeral keys for forward secrecy, and a
+// pre-shared key mixed into the KDF for authentication and to resist a weak
+// ephemeral RNG. What is added to it keeps to two rules: the keys of the two
+// directions are derived with the direction's label, and the replay window
+// moves on only when the AEAD has authenticated the packet.
 //
 //	Handshake-Init  (C->S):  0x00000000 | ephC[32] | nonce[12] | GCM_kinit(ts | fields | pad)        128..HSMax
 //	Handshake-Resp  (S->C):               ephS[32] | nonce[12] | GCM_kinit(ts | sid | fields | pad)  128..HSMax
@@ -217,12 +213,27 @@ const CapRuns Caps = 1 << 26
 // those that come to that one and are this one's clients (frame.ViaOutsider).
 const CapOutsiders Caps = 1 << 27
 
+// CapCredit: the end puts no more on a path's flow than the other says that one carries (frame.FieldCredit).
+const CapCredit Caps = 1 << 28
+
+// CapLine: a server that announces it says what it measures of the way to its client, and
+// takes from one that has been there before what that was then (frame.FieldCarried).
+const CapLine Caps = 1 << 29
+
+// CapKnock: the end sends, when the peer asks (frame.FieldKnock), a datagram from one of its ports to the peer's
+// address at the port the peer will open a flow from, before the peer's first datagram on that flow. A network that
+// counts the datagrams of a flow from the end that began it does not count such a flow as one that began on the peer.
+const CapKnock Caps = 1 << 31
+
+// CapLast: the end has a stream go after the others whose address begins with "last/" (stream.Conn.OpenLast).
+const CapLast Caps = 1 << 32
+
 // Bits 1 and 2 are not used: releases that spoke version 1 announced an earlier form of
 // streams with them. Nor are 9 to 11, 13 and 14: builds before 312 was released had its parts
 // with those, one by one.
 
 // Capabilities is what this build announces.
-const Capabilities Caps = CapPQ | CapStream | CapDatagram | Cap310 | CapBack | Cap312 | CapTwoKeys | CapWaits | CapDatagramPacket | CapAnyCut | CapProbed | CapElsewhere | CapNamed | CapThirds | CapBrief | CapRuns | CapOutsiders
+const Capabilities Caps = CapPQ | CapStream | CapDatagram | Cap310 | CapBack | Cap312 | CapTwoKeys | CapWaits | CapDatagramPacket | CapAnyCut | CapProbed | CapElsewhere | CapNamed | CapThirds | CapBrief | CapRuns | CapOutsiders | CapCredit | CapLine | CapKnock | CapLast
 
 // Optional handshake fields.
 const (
@@ -234,6 +245,7 @@ const (
 	fieldSpare     = 6 // Resp of a hybrid handshake only, to who announces CapElsewhere: the ports the server has to spare, 2 bytes each
 	fieldLongPiece = 7 // as fieldPiece, but for the piece itself: longer than a field can be, it ends the plaintext
 	fieldPiece     = 5 // of a value cut in n (1), which (1), and the piece: of the ML-KEM key in an init, of the ciphertext in a response (pieces.go)
+	fieldOther     = 8 // Init, behind fieldPath, and empty: the path goes another way by this flow (PathJoin.Other)
 )
 
 // VersionError is a handshake that authenticated and found no protocol version
@@ -375,10 +387,9 @@ func newGCM(key []byte) (cipher.AEAD, error) {
 	return cipher.NewGCM(block)
 }
 
-func nonceFor(ctr uint64) []byte {
-	var n [nonceSize]byte
+func nonceFor(ctr uint64) (n [nonceSize]byte) {
 	binary.BigEndian.PutUint64(n[4:], ctr)
-	return n[:]
+	return n
 }
 
 // ---- Session (data plane) -------------------------------------------------
@@ -447,7 +458,7 @@ func numberBy(by, low uint64) uint64 { return by - (by-low)&(shortNumbers-1) }
 
 // keys is one phase's pair of AEADs.
 type keys struct {
-	send, recv cipher.AEAD
+	send, recv *vaes.GCM
 }
 
 // Session is an established, keyed channel. Seal and Open may be called from
@@ -578,7 +589,19 @@ func (s *Session) seal(dst []byte, path uint8, initial bool, frame []byte) (wire
 	}
 	// AAD = the cleartext header, so id+counter are authenticated: what a short one
 	// leaves out, by the nonce.
-	return k.send.Seal(out, nonceFor(ctr), frame, out[n:]), ctr
+	nonce := nonceFor(ctr)
+	return k.send.Seal(out, nonce[:], frame, out[n:]), ctr
+}
+
+// Sealed is the counter that the next packet for a path has.
+func (s *Session) Sealed(path uint8) uint64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	ph := 0
+	if s.upgraded {
+		ph = 1
+	}
+	return uint64(ph)<<63 | uint64(path)<<pathShift | s.sendNum[ph][path]
 }
 
 // Sent is the counter of the last packet sealed for a path whose number ends in the three bytes of low; false if
@@ -648,7 +671,8 @@ func (s *Session) open(wire []byte, in bool) ([]byte, Packet, error) {
 	if in {
 		to = wire[head:head]
 	}
-	pt, err := k.recv.Open(to, nonceFor(ctr), wire[head:], wire[:head])
+	nonce := nonceFor(ctr)
+	pt, err := k.recv.Open(to, nonce[:], wire[head:], wire[:head])
 	if err != nil {
 		return nil, Packet{}, ErrAuth
 	}
@@ -903,15 +927,37 @@ type Responder struct {
 	// Spare, likewise, is the ports to tell a new session of (CapElsewhere). nil: none.
 	Spare func() []uint16
 
-	mu   sync.Mutex
-	seen map[[pubSize]byte]taken // by ephC, for handshake replay rejection
+	mu    sync.Mutex
+	seen  banks[struct{}] // the ephC of each init that was, for handshake replay rejection
+	parts banks[*began]   // and what goes on of those in pieces
 }
 
-// taken is a handshake-init that was: when, in unix seconds, and what goes on if it is in
-// pieces.
-type taken struct {
-	at int64
-	*began
+// banks are a map that forgets, by ephC: a ping-pong buffer. What comes goes into one bank until that is old, or
+// full; then another begins, and the one before it is let go of whole. So nothing is looked through for what is to be
+// forgotten, however much there is, and two full banks are the most that whoever has a key can have kept.
+type banks[V any] struct {
+	now, before map[[pubSize]byte]V
+	since       int64 // when now began, in unix seconds
+}
+
+const (
+	seenMost  = 1 << 17 // in a bank: some 10 MB, and 500 handshakes a second
+	partsMost = 1 << 12 // some 10 MB as well
+)
+
+func (b *banks[V]) get(k [pubSize]byte) (v V, ok bool) {
+	if v, ok = b.now[k]; !ok {
+		v, ok = b.before[k]
+	}
+	return v, ok
+}
+
+// put has v kept for as many seconds as keep, and up to twice as long, if there are no more than most in that time.
+func (b *banks[V]) put(k [pubSize]byte, v V, at, keep int64, most int) {
+	if at-b.since >= keep || len(b.now) >= most {
+		b.now, b.before, b.since = map[[pubSize]byte]V{}, b.now, at
+	}
+	b.now[k] = v
 }
 
 func NewResponder(psk []byte) *Responder { return NewMultiResponder([][]byte{psk}) }
@@ -920,7 +966,7 @@ func NewResponder(psk []byte) *Responder { return NewMultiResponder([][]byte{psk
 // (see AcceptKey): a server that gives each client its own key learns from the
 // handshake which client it is talking to.
 func NewMultiResponder(psks [][]byte) *Responder {
-	r := &Responder{min: MinVersion, max: Version, caps: Capabilities, seen: make(map[[pubSize]byte]taken)}
+	r := &Responder{min: MinVersion, max: Version, caps: Capabilities}
 	r.SetKeys(psks)
 	return r
 }
@@ -978,7 +1024,7 @@ func (r *Responder) AcceptKey(pkt []byte, only int, from netip.Addr) (resp [][]b
 
 	if only < 0 { // it need not be found out again
 		r.mu.Lock()
-		if b := r.seen[[pubSize]byte(ephC)].began; b != nil {
+		if b, on := r.parts.get([pubSize]byte(ephC)); on {
 			only = b.key
 		}
 		r.mu.Unlock()
@@ -1056,22 +1102,19 @@ func readInit(pt []byte) (init initSaid, err error) {
 // that was already is refused, but if it is in pieces, as b is, and may go on: that is
 // returned then, and else b.
 func (r *Responder) once(ephC []byte, now int64, b *began) (*began, error) {
+	k := [pubSize]byte(ephC)
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if t, dup := r.seen[[pubSize]byte(ephC)]; dup {
-		if b == nil || t.began == nil {
-			return nil, ErrReplay
+	if _, dup := r.seen.get(k); dup {
+		if was, on := r.parts.get(k); on && b != nil {
+			return was, nil
 		}
-		return t.began, nil
+		return nil, ErrReplay
 	}
-	for k, t := range r.seen { // opportunistic prune
-		if now-t.at > 2*maxSkewS {
-			delete(r.seen, k)
-		} else if t.began != nil && now-t.at > answeredFor {
-			r.seen[k] = taken{at: t.at}
-		}
+	r.seen.put(k, struct{}{}, now, 2*maxSkewS, seenMost)
+	if b != nil {
+		r.parts.put(k, b, now, answeredFor, partsMost)
 	}
-	r.seen[[pubSize]byte(ephC)] = taken{now, b}
 	return b, nil
 }
 

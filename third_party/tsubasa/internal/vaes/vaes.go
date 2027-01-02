@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
 // Package vaes is AES-256 in counter mode and in GCM with the processor's wide
-// AES instructions, four blocks to each or two, where the standard library's
-// take one. They do a message no longer than a packet; a longer one, and
-// every one on a processor without them, is the standard library's.
+// AES instructions, four blocks to each or two, and on an x86 without them with
+// those of one, the cipher and the hash side by side, which the standard library
+// has one after the other. They do a message no longer than a packet; a longer one,
+// and every one on any other processor, is the standard library's.
 package vaes
 
 import (
+	"bytes"
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/subtle"
@@ -34,7 +36,7 @@ func newTable(key []byte) *table {
 }
 
 // NewGCM is AES-256-GCM with nonces of 12 bytes and tags of 16.
-func NewGCM(key []byte) (cipher.AEAD, error) {
+func NewGCM(key []byte) (*GCM, error) {
 	block, err := aes.NewCipher(key)
 	if err != nil {
 		return nil, err
@@ -43,22 +45,26 @@ func NewGCM(key []byte) (cipher.AEAD, error) {
 		return nil, aes.KeySizeError(len(key))
 	}
 	std, err := cipher.NewGCM(block)
-	if err != nil || width == 0 {
-		return std, err
+	if err != nil {
+		return nil, err
 	}
-	return &gcm{std, newTable(key)}, nil
+	if width == 0 {
+		return &GCM{AEAD: std}, nil
+	}
+	return &GCM{std, newTable(key)}, nil
 }
 
-type gcm struct {
+// GCM is a cipher.AEAD. Called by its own type it leaves a nonce on its caller's stack.
+type GCM struct {
 	cipher.AEAD
 	t *table
 }
 
 var errOpen = errors.New("vaes: message authentication failed")
 
-func (g *gcm) Seal(dst, nonce, plaintext, data []byte) []byte {
-	if len(plaintext) > most || len(data) > aes.BlockSize || len(nonce) != nonceSize {
-		return g.AEAD.Seal(dst, nonce, plaintext, data)
+func (g *GCM) Seal(dst, nonce, plaintext, data []byte) []byte {
+	if g.t == nil || len(plaintext) > most || len(data) > aes.BlockSize || len(nonce) != nonceSize {
+		return g.AEAD.Seal(dst, bytes.Clone(nonce), plaintext, data)
 	}
 	all, out := extend(dst, len(plaintext)+tagSize)
 	overlap(out, plaintext)
@@ -66,10 +72,10 @@ func (g *gcm) Seal(dst, nonce, plaintext, data []byte) []byte {
 	return all
 }
 
-func (g *gcm) Open(dst, nonce, ciphertext, data []byte) ([]byte, error) {
+func (g *GCM) Open(dst, nonce, ciphertext, data []byte) ([]byte, error) {
 	n := len(ciphertext) - tagSize
-	if n < 0 || n > most || len(data) > aes.BlockSize || len(nonce) != nonceSize {
-		return g.AEAD.Open(dst, nonce, ciphertext, data)
+	if g.t == nil || n < 0 || n > most || len(data) > aes.BlockSize || len(nonce) != nonceSize {
+		return g.AEAD.Open(dst, bytes.Clone(nonce), ciphertext, data)
 	}
 	all, out := extend(dst, n)
 	overlap(out, ciphertext)
@@ -84,7 +90,7 @@ func (g *gcm) Open(dst, nonce, ciphertext, data []byte) ([]byte, error) {
 }
 
 // run seals or opens src into as much of dst.
-func (g *gcm) run(seal bool, dst, src, nonce, data []byte, tag *[tagSize]byte) {
+func (g *GCM) run(seal bool, dst, src, nonce, data []byte, tag *[tagSize]byte) {
 	var aad [aes.BlockSize]byte
 	copy(aad[:], data)
 	to, from, n := unsafe.SliceData(dst), unsafe.SliceData(src), len(src)
@@ -98,12 +104,17 @@ func (g *gcm) run(seal bool, dst, src, nonce, data []byte, tag *[tagSize]byte) {
 		return
 	}
 	var last [32]byte
-	whole := n &^ 31
+	whole := n &^ (width/8 - 1)
 	copy(last[:], src[whole:])
-	if seal {
+	switch {
+	case width == 256 && seal:
 		seal256(g.t, to, from, whole, iv, &aad, len(data), tag, &last, n-whole)
-	} else {
+	case width == 256:
 		open256(g.t, to, from, whole, iv, &aad, len(data), tag, &last, n-whole)
+	case seal:
+		seal128(g.t, to, from, whole, iv, &aad, len(data), tag, &last, n-whole)
+	default:
+		open128(g.t, to, from, whole, iv, &aad, len(data), tag, &last, n-whole)
 	}
 	copy(dst[whole:n], last[:])
 }
@@ -156,9 +167,9 @@ func (c *CTR) First(nonce *[nonceSize]byte) (b [aes.BlockSize]byte) {
 	switch width {
 	case 512:
 		xor512(c.t, &b[0], &b[0], len(b), nonce)
-	case 256:
+	case 256, 128:
 		var last [32]byte
-		xor256(c.t, &b[0], &b[0], 0, nonce, &last)
+		c.xor(&b[0], &b[0], 0, nonce, &last)
 		copy(b[:], last[:])
 	default:
 		iv := make([]byte, len(b))
@@ -188,13 +199,21 @@ func (c *CTR) XOR(dst, src []byte, nonce *[nonceSize]byte) {
 		xor512(c.t, &dst[0], &src[0], n, nonce)
 		return
 	}
-	whole := n &^ 31
+	whole := n &^ (width/8 - 1)
 	if whole == n {
-		xor256(c.t, &dst[0], &src[0], n, nonce, nil)
+		c.xor(&dst[0], &src[0], n, nonce, nil)
 		return
 	}
 	var last [32]byte
 	copy(last[:], src[whole:])
-	xor256(c.t, &dst[0], &src[0], whole, nonce, &last)
+	c.xor(&dst[0], &src[0], whole, nonce, &last)
 	copy(dst[whole:], last[:])
+}
+
+func (c *CTR) xor(dst, src *byte, n int, nonce *[nonceSize]byte, last *[32]byte) {
+	if width == 256 {
+		xor256(c.t, dst, src, n, nonce, last)
+	} else {
+		xor128(c.t, dst, src, n, nonce, last)
+	}
 }

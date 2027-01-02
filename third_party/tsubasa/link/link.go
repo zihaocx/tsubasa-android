@@ -90,7 +90,9 @@ const (
 	EventHave                       // the digest of all the peer holds of it is another (Had)
 	EventVia                        // a datagram (Data) by way of the peer, or to go on from here (Node, How)
 	EventFrom                       // where the peer sees this end come from is another (SeenFrom)
+	EventLine                       // what the way from the peer carries is another (Line)
 	EventAnswer                     // the peer asked what has arrived, or declared something: send TellOn(Path) now, after the events before this one are dealt with
+	EventKnock                      // the peer asks that flows it is to open be knocked first (Knock): see Link.SayKnocked
 )
 
 // HopStatus is one chain segment's measured quality. Hop counts segments upstream
@@ -135,6 +137,7 @@ type Event struct {
 	Path      uint8          // EventAnswer: the path to answer on
 	Node      [8]byte        // EventVia
 	How       uint8          // EventVia: frame.Via*
+	Knock     []frame.Knock  // EventKnock: the flows the peer is to open, to be knocked before its first datagram on each
 }
 
 // pathState is what a link knows about one path: what it measured of its own
@@ -169,6 +172,8 @@ type pathState struct {
 	late   lateness
 	gone   uint64
 	goneAt time.Time
+
+	flow flow // that it goes by
 }
 
 // Link is one keyed, size-shaping, optionally FEC-protected channel. Encode and
@@ -188,6 +193,7 @@ type Link struct {
 	known        int // and how long a datagram may be by what the system knows of the way; 0: any
 	grows        int // GrowsFrom, or, never, Short; 0: they are as long as they may be
 	never        bool
+	arrives      int      // and how long one may be to arrive, by mostLocked; 0: any
 	sizedFor     *[]uint8 // the paths that baseMaxWire is by
 	fecOn        bool
 	obfsOverhead int // extra wire bytes the outer obfuscation adds (0 if off)
@@ -218,6 +224,8 @@ type Link struct {
 		said bool
 		from netip.AddrPort
 	}
+
+	line atomic.Pointer[cc.Resume] // Line
 
 	// HARQ, off unless EnableHARQ. harqOn and harq are set before use; answered and
 	// harqTokens are guarded by mu, nacks by decodeMu.
@@ -277,7 +285,6 @@ type Link struct {
 	greet      atomic.Uint32 // the paths nothing has gone on by itself yet (greeting), a bit each
 	vanished   atomic.Int32  // Vanished
 	reachNews  atomic.Int32  // Reached
-	after      atomic.Pointer[after]
 	longs      atomic.Uint32 // BothWays
 	probed     atomic.Bool   // a PROBE has come: the next report says which packets have
 	asking     atomic.Bool   // some path is asked how long a datagram may be, or has said (reach)
@@ -293,6 +300,12 @@ type Link struct {
 	pq *pqState // the post-quantum exchange; nil on a session whose ends did not both announce it
 
 	alarm alarm // when the session has something to do next (round.go)
+
+	after    [crypto.MaxPaths]atomic.Pointer[[]after]
+	flowsDue atomic.Uint32 // the paths whose flow has come to its mark (FlowDue), a bit each
+	young    int           // Young,
+	soon     int           // and less than which none is cut soon
+	proven   atomic.Bool   // one has come past there, or it is known that none does (unproven)
 }
 
 // New builds a Link over an established session.
@@ -317,6 +330,7 @@ func New(sess *crypto.Session, win sizing.Window, maxWire int, policy sizing.Pol
 		// One clock zero for every path: their one-way delays are compared (choose).
 		l.paths[i] = &pathState{est: cc.NewAt(l.epoch)}
 		l.paths[i].est.Sizes(maxWire)
+		l.flowBegins(uint8(i))
 	}
 	l.Watch(time.Time{})
 	l.alarm.init(l.epoch)
@@ -624,12 +638,15 @@ func (l *Link) sealAs(dst []byte, path uint8, pl []byte, flags byte, traffic, fi
 		// packet went would be kept for nobody, at a clock read a packet.
 		// What it asks is followed up all the same.
 		if flags&frame.FlagWant != 0 {
-			l.asked(path, time.Now())
+			l.asked(path, ctr, time.Now())
 		}
 		return out, ctr
 	}
 	p := l.paths[path]
 	p.est.OnSend(ctr, len(wire), now, kind, asks)
+	if p.flow.marked.Load() {
+		l.watermark(path)
+	}
 	if len(wire) >= growsLong && p.young.Load() > 0 && p.young.Add(-1) == 0 {
 		l.resize()
 	}
@@ -640,7 +657,7 @@ func (l *Link) sealAs(dst []byte, path uint8, pl []byte, flags byte, traffic, fi
 		l.ps.noteSend(path, len(wire), now)
 	}
 	if flags&frame.FlagWant != 0 {
-		l.asked(path, now)
+		l.asked(path, ctr, now)
 	}
 	return out, ctr
 }
@@ -714,6 +731,11 @@ func (l *Link) Encode(app []byte) ([][]byte, error) {
 	room := 0
 	if l.along != nil {
 		room = frame.SourceHdr
+	} else if !fecOn && short && !chunks[0].Frag { // made where it is sealed, as AppendStream does it
+		at := l.sess.HeaderSize()
+		dst := make([]byte, 0, l.sess.Overhead()+frame.DataShort+len(app))
+		out, _ := l.sealAs(dst, l.ps.pick(), frame.AppendDataShort(dst[:at], app, l.sendSeq.Add(1)-1)[at:], 0, true, false, now)
+		return [][]byte{out}, nil
 	}
 	inners, err := l.buildInners(app, chunks, short, room)
 	if err != nil {
@@ -1079,6 +1101,13 @@ func (l *Link) AppendStream(dst []byte, path uint8, token uint32, pkt []byte, fi
 	}
 	var one [1]sizing.Chunk
 	chunks, short, err := planned(one[:], l.wholeParams(frame.StreamHdr), l.streamHdr(token), len(pkt))
+	if err == nil && (len(chunks) != 1 || chunks[0].Frag) {
+		// It is of what was cut before datagrams were to be so short (reach), and can be no
+		// shorter: it goes as it is, for the answer may have been wrong.
+		p := l.wholeParams(frame.StreamHdr)
+		p.MaxWire = l.longest()
+		chunks, short, err = planned(one[:], p, l.streamHdr(token), len(pkt))
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -1098,7 +1127,11 @@ func (l *Link) AppendStream(dst []byte, path uint8, token uint32, pkt []byte, fi
 		l.crosses(now)
 		l.ps.send[path].dataAt.Store(now.UnixNano())
 	}
-	out, _ := l.sealAs(dst, path, f[at:], 0, true, filler, now)
+	flags := byte(0)
+	if filler && l.unsure(path) {
+		flags = frame.FlagWant
+	}
+	out, _ := l.sealAs(dst, path, f[at:], flags, true, filler, now)
 	return out, nil
 }
 
@@ -1911,6 +1944,9 @@ func (l *Link) opened(room []Event, pl []byte, packet crypto.Packet, wire []byte
 			}
 		}
 		l.rmu.Unlock()
+		if p.flow.marked.Load() {
+			l.watermark(pk.Path)
+		}
 		l.pathHeard(pk.Path)
 		if traffic && multi {
 			// The peer's traffic makes this a link in use as much as this end's

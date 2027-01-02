@@ -52,12 +52,15 @@ func (c *Client) beside(server *net.UDPAddr, at netip.AddrPort) netip.AddrPort {
 	if p == nil || !c.cfg().lookQUIC() || c.overTCP.Load() {
 		return netip.AddrPort{}
 	}
-	if own := placeAt(server); c.link == nil && at != own {
+	if own := placeAt(server); c.link == nil && at != own && slices.Contains(p.places, own) {
 		return own
 	} else if c.doubting.Load() != server {
 		return netip.AddrPort{}
 	}
 	others := slices.DeleteFunc(slices.Concat(p.places, p.spare), func(a netip.AddrPort) bool { return a == at })
+	if len(others) == 0 {
+		return netip.AddrPort{} // it is given one port alone
+	}
 	p.turn++
 	return others[(p.turn-1)%len(others)]
 }
@@ -77,7 +80,7 @@ func (c *Client) tcpAddr(server *net.UDPAddr) *net.UDPAddr {
 	a := c.dialAddr(server)
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if p := c.dial[server.String()]; !a.IP.Equal(server.IP) || p != nil && slices.Contains(p.spare, placeAt(a)) {
+	if p := c.dial[server.String()]; !a.IP.Equal(server.IP) || p != nil && slices.Contains(p.spare, placeAt(a)) || c.cfg().ports() != nil {
 		return server
 	}
 	return a
@@ -94,8 +97,10 @@ func (c *Client) learnPorts(server *net.UDPAddr, ports []uint16, spare ...uint16
 }
 
 func (c *Client) planLocked(server *net.UDPAddr, ports []uint16, spare ...uint16) *dialPlan {
-	places := c.cfg().places(server, ports)
-	if len(places)+len(spare) < 2 {
+	places, own := c.cfg().places(server, ports), c.cfg().ports()
+	if own != nil {
+		spare = nil
+	} else if len(places) == 0 || len(places)+len(spare) < 2 {
 		delete(c.dial, server.String())
 		return nil
 	}
@@ -111,7 +116,25 @@ func (c *Client) planLocked(server *net.UDPAddr, ports []uint16, spare ...uint16
 	for _, port := range spare {
 		p.spare = append(p.spare, netip.AddrPortFrom(placeAt(server).Addr(), port))
 	}
+	if own != nil && !slices.Contains(places, p.at) {
+		p.at = places[0]
+	}
 	return p
+}
+
+// goesTo is where the server is asked for a session, and where the flows of a path go in turn: one place, or each of the ports that the
+// client is to go to, that one first.
+func (c Config) goesTo(at *net.UDPAddr) []*net.UDPAddr {
+	ats := []*net.UDPAddr{at}
+	if c.Transport == "faketcp" {
+		return ats
+	}
+	for _, port := range c.ports() {
+		if a := netip.AddrPortFrom(c.server.Addr(), port); a != placeAt(at) {
+			ats = append(ats, net.UDPAddrFromAddrPort(a))
+		}
+	}
+	return ats
 }
 
 // keepLocked has the next run know a server's ports, the one that answered last first: one that
@@ -135,6 +158,9 @@ func (c *Client) keepLocked(server *net.UDPAddr, p *dialPlan) {
 // planOfLocked is what the client knows of server's places, nil if there is one alone. A
 // server not heard from yet has the port the client was given, at each of its addresses.
 func (c *Client) planOfLocked(server *net.UDPAddr) *dialPlan {
+	if c.cfg().ports() != nil {
+		return c.planLocked(server, nil)
+	}
 	if p := c.dial[server.String()]; p != nil {
 		return p
 	}

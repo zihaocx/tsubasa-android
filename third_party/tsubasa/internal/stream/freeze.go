@@ -62,6 +62,7 @@ type frozenStream struct {
 	ID                       uint64
 	Local, Accepted, Waiting bool // Waiting: for Accept
 	Addr                     string
+	Last                     bool
 
 	Unsent                          []byte
 	Next, Unacked, PeerMax, HeardAt uint64
@@ -114,6 +115,7 @@ type frozenPacket struct {
 
 type frozenSet struct {
 	First, Span         uint64
+	Last, End           uint64
 	Brief, Uncut, Whole bool
 	Bare                bool
 	K, E, Got, Next     int
@@ -206,7 +208,7 @@ func (c *Conn) freeze() *Frozen {
 		f.Here = append(f.Here, frozenPacket{pn, sl.first, int(sl.index), sl.b})
 	})
 	for _, s := range c.sets {
-		z := frozenSet{First: s.first, Span: s.span, Brief: s.brief, Uncut: s.uncut, Whole: s.whole, K: s.k, E: s.e, Got: s.got, Next: s.next, Path: s.path, Bare: s.bare}
+		z := frozenSet{First: s.first, Span: s.span, Brief: s.brief, Uncut: s.uncut, Whole: s.whole, K: s.k, E: s.e, Got: s.got, Next: s.next, Path: s.path, Last: s.last, End: s.end, Bare: s.bare}
 		for _, r := range s.repairs {
 			z.Seeds, z.Coded = append(z.Seeds, r.seed), append(z.Coded, r.coded)
 		}
@@ -219,7 +221,7 @@ func (s *Stream) freeze() frozenStream {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	f := frozenStream{
-		ID: s.id, Local: s.local, Accepted: s.accepted, Addr: s.addr,
+		ID: s.id, Local: s.local, Accepted: s.accepted, Addr: s.addr, Last: s.last,
 		Unsent: s.sendQ.appendAt(nil, 0, s.sendQ.len()),
 		Next:   s.sendNext, Unacked: s.unacked, PeerMax: s.peerMax, HeardAt: s.heardAt, PeerTold: s.peerTold, Closed: s.writeClosed,
 		FinSent: s.finSent, FinAcked: s.finAcked, OpenSent: s.openSent, OpenAcked: s.openAcked,
@@ -259,7 +261,7 @@ func Thaw(cfg Config, f *Frozen) (*Conn, []*Stream) {
 	var open []*Stream
 	for i := range f.Streams {
 		s := thawStream(c, &f.Streams[i])
-		if c.streams[s.id] = s; !s.local {
+		if c.add(s); !s.local {
 			c.theirs++
 		}
 		if f.Streams[i].Waiting {
@@ -290,7 +292,7 @@ func Thaw(cfg Config, f *Frozen) (*Conn, []*Stream) {
 		c.store.put(p.PN, p.B, p.First, p.Index)
 	}
 	for _, z := range f.Sets {
-		s := &recvSet{first: z.First, span: z.Span, brief: z.Brief, uncut: z.Uncut, whole: z.Whole, k: z.K, e: z.E, got: z.Got, next: z.Next, path: z.Path, bare: z.Bare}
+		s := &recvSet{first: z.First, span: z.Span, brief: z.Brief, uncut: z.Uncut, whole: z.Whole, k: z.K, e: z.E, got: z.Got, next: z.Next, path: z.Path, last: z.Last, end: z.End, bare: z.Bare}
 		for i := range z.Seeds {
 			s.repairs = append(s.repairs, recvRepair{z.Seeds[i], z.Coded[i]})
 		}
@@ -310,7 +312,7 @@ func Thaw(cfg Config, f *Frozen) (*Conn, []*Stream) {
 
 func thawStream(c *Conn, f *frozenStream) *Stream {
 	s := newStream(c, f.ID, f.Addr, f.Local)
-	s.accepted = f.Accepted
+	s.accepted, s.last = f.Accepted, f.Last
 	s.sendQ.push(f.Unsent)
 	s.sendNext, s.unacked, s.peerMax, s.heardAt, s.peerTold, s.writeClosed = f.Next, f.Unacked, f.PeerMax, f.HeardAt, f.PeerTold, f.Closed
 	s.finSent, s.finAcked, s.openSent, s.openAcked = f.FinSent, f.FinAcked, f.OpenSent, f.OpenAcked

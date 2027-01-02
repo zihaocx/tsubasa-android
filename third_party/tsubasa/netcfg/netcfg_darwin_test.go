@@ -6,11 +6,13 @@ package netcfg
 
 import (
 	"bytes"
+	"maps"
 	"net"
 	"net/netip"
 	"os"
 	"os/exec"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -127,6 +129,24 @@ func TestTheAdapterOnMacOS(t *testing.T) {
 	back, err := SetupDNS(name, []netip.Addr{netip.MustParseAddr("203.0.113.54")})
 	if err != nil {
 		t.Fatal(err)
+	}
+	// The system has heard by then.
+	time.Sleep(3 * time.Second)
+	for _, s := range services { // the first of them that has a network is whom the system asks by
+		if _, err := run("networksetup", "-setdnsservers", s, "203.0.113.99"); err != nil {
+			t.Error(err)
+		}
+	}
+	for until := time.Now().Add(15 * time.Second); ; time.Sleep(200 * time.Millisecond) {
+		all := read()
+		if !slices.ContainsFunc(slices.Collect(maps.Values(all)), func(got []string) bool { return !reflect.DeepEqual(got, []string{"203.0.113.54"}) }) {
+			break
+		}
+		if time.Now().After(until) {
+			b, _ := os.ReadFile(resolvConf)
+			t.Errorf("another program has set others, and that is left: %v; %s", all, b)
+			break
+		}
 	}
 	back()
 	if after := read(); !reflect.DeepEqual(after, before) {

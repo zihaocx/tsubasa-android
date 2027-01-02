@@ -464,9 +464,8 @@ func (c *Conn) stripeAdd(s *stripe, p *sentPacket, b []byte, own int, must, brie
 		return
 	}
 	if s.beside {
-		// It closes when the sender has no more of it, and is open for an eighth of a
-		// round trip at most: with more to go, what is lost does not wait for the last.
-		due := s.began.Add(c.pv.SRTT / 8)
+		// It closes when the sender has no more of it, or has been open for as long as it may.
+		due := s.began.Add(c.besideFor())
 		if quiet := p.at.Add(stripeQuiet); quiet.Before(due) {
 			due = quiet
 		}
@@ -561,6 +560,7 @@ func (c *Conn) halve(s *stripe) {
 			p.b, p.own = s.block.Source(i), 0
 		}
 	}
+	s.block.Release()
 	s.uncut, s.block, s.ready, s.repGot = false, nil, nil, 0
 	s.reps, s.repFly, s.rBytes = nil, 0, 0
 }
@@ -599,7 +599,7 @@ func (c *Conn) stripeClose(s *stripe, now time.Time, conf float64) {
 // it whole with chance conf when the packets of it still on their way are
 // lost as often as the path loses packets.
 func (c *Conn) stripeAhead(s *stripe, conf float64) {
-	if !c.cfg.TailRepair || s.done || s.got == s.k {
+	if !c.cfg.TailRepair || s.done || s.got == s.k || s.on.pv.Scarce { // a repair there is one packet of data less
 		return
 	}
 	c.stripeAim(s, conf, true)
@@ -707,11 +707,12 @@ func (c *Conn) stripeGrants(s *stripe, poke, fly int) bool {
 // stand, each counted on its way as it goes: at least one, and no more than
 // are best made at once (fec.Together).
 func (c *Conn) stripeDue(s *stripe) int {
-	n := 1
-	for n < fec.Together() && c.stripeGrants(s, s.poke-n, s.repFly+n) {
-		n++
+	due := func(n int) bool { return c.stripeGrants(s, s.poke-n+1, s.repFly+n-1) } // an nth
+	n, most := 1, fec.Together()
+	for n < most && due(min(2*n, most)) {
+		n = min(2*n, most)
 	}
-	return n
+	return n + sort.Search(max(min(2*n, most)-n-1, 0), func(more int) bool { return !due(n + 1 + more) })
 }
 
 func (c *Conn) touch(s *stripe) {
@@ -786,6 +787,7 @@ func (c *Conn) stripeDone(s *stripe) {
 	c.live--
 	s.aim, s.poke = 0, 0
 	c.stripeFree(s)
+	s.block.Release()
 	s.members, s.reps, s.block, s.ready = nil, nil, nil, nil
 }
 
@@ -1067,7 +1069,7 @@ var allHere = func() *recvBlock {
 }()
 
 // block is where in blocks packet pn is, not below the watermark.
-func (r *recvStore) block(pn uint64) int { return int(pn/inBlock - r.base/inBlock) }
+func (r *recvStore) block(pn uint64) uint64 { return pn/inBlock - r.base/inBlock }
 
 // slot is what is known of packet pn, or nil: below the watermark, or not
 // heard of.
@@ -1075,7 +1077,7 @@ func (r *recvStore) slot(pn uint64) *recvSlot {
 	if pn < r.base {
 		return nil
 	}
-	if i := r.block(pn); i < len(r.blocks) && r.blocks[i] != nil {
+	if i := r.block(pn); i < uint64(len(r.blocks)) && r.blocks[i] != nil {
 		return &r.blocks[i].slots[pn%inBlock]
 	}
 	return nil
@@ -1098,7 +1100,7 @@ func (r *recvStore) put(pn uint64, b []byte, first uint64, index int) bool {
 	if pn-r.base >= maxRecvSpan {
 		return false
 	}
-	i := r.block(pn)
+	i := int(r.block(pn))
 	for len(r.blocks) <= i {
 		r.blocks = append(r.blocks, nil)
 	}
@@ -1133,7 +1135,7 @@ func (r *recvStore) free(pn uint64, spare *buffers) {
 		spare.put(sl.b)
 	}
 	sl.b, sl.lent = nil, nil
-	i := r.block(pn)
+	i := int(r.block(pn))
 	r.blocks[i].kept--
 	r.tidy(i)
 }
@@ -1154,7 +1156,7 @@ func (r *recvStore) advance(w uint64, spare *buffers) {
 		return
 	}
 	for pn := r.base; pn < w; pn++ {
-		if i := r.block(pn); i >= len(r.blocks) {
+		if i := r.block(pn); i >= uint64(len(r.blocks)) {
 			break
 		} else if b := r.blocks[i]; b == nil || b.kept == 0 {
 			pn |= inBlock - 1 // nothing of it is kept
@@ -1162,7 +1164,7 @@ func (r *recvStore) advance(w uint64, spare *buffers) {
 			r.free(pn, spare)
 		}
 	}
-	n := min(r.block(w), len(r.blocks))
+	n := min(r.block(w), uint64(len(r.blocks)))
 	clear(r.blocks[:n])
 	r.blocks = r.blocks[n:]
 	r.base = w
@@ -1179,14 +1181,14 @@ func (r *recvStore) whole() uint64 {
 
 // rest gives back what is left over of a transfer.
 func (r *recvStore) rest() {
-	n := 0
+	n := uint64(0)
 	r.each(func(pn uint64, _ *recvSlot) { n = r.block(pn) + 1 })
 	r.blocks, r.spare = slices.Clone(r.blocks[:n]), nil
 }
 
 // each calls f with every packet that is here.
 func (r *recvStore) each(f func(pn uint64, sl *recvSlot)) {
-	for pn := r.base; r.block(pn) < len(r.blocks); pn++ {
+	for pn := r.base; r.block(pn) < uint64(len(r.blocks)); pn++ {
 		if sl := r.slot(pn); sl != nil && sl.got {
 			f(pn, sl)
 		}
@@ -1275,14 +1277,15 @@ func (c *Conn) setBegun(i int) {
 
 // setBare lets go of the packets that are kept of a stripe if none of it is missing, though
 // one before it may be, which setsBelow waits for: every place in it up to the last that is
-// taken is, and every number from there to the next stripe is here. (Behind one that was lost all
+// taken is, and every number from there to the next stripe is here and none of them its own: that
+// came as a copy, and says nothing of the places before it. (Behind one that was lost all
 // that came in a round trip was kept, and what a reader had not read yet was there twice.)
 func (c *Conn) setBare(set *recvSet) {
 	if set.end == 0 || set.bare || set.whole || set.got < set.next {
 		return
 	}
 	for pn := set.last + 1; pn < set.end; pn++ {
-		if !c.store.got(pn) {
+		if sl := c.store.slot(pn); sl == nil || !sl.got || sl.first == set.first {
 			return
 		}
 	}

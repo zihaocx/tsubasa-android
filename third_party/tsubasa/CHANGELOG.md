@@ -4,7 +4,7 @@ A version is two numbers, as 300.01. The first is the generation of the wire
 formats: releases of one generation work together, and it moves, by ten, when
 both ends have to be upgraded. The second counts the builds of that
 generation that went to the release tests; the ones that passed are the
-releases, so their numbers rise with gaps. (312 and 313 are of the generation of 310.)
+releases, so their numbers rise with gaps. (312, 313 and 314 are of the generation of 310.)
 As a Go module the same release is `v1.300.1`. Releases before 300.01 were
 numbered as [semantic versions](https://semver.org), the last of them
 1.0.0-rc.3.
@@ -12,6 +12,329 @@ numbered as [semantic versions](https://semver.org), the last of them
 What two ends of a tunnel settle in the handshake is still the **wire
 protocol version** and what each can do; `-version` on any command prints
 the release and that version both.
+
+## 314.75 — 2027-01-02
+
+- **Where a network cuts each connection after a few packets, one that the server began and that was cut is not the end of it.** Some
+  let those be that are begun outside. If one was cut all the same, the client asked for none in the next ten minutes, and went from one of its
+  own to the next. Now the next one finds out at once, and the one after it once it has been so for as long again, ten minutes at the most.
+  On a real line another that went on was found in 10 of 11 sessions whose first was cut, and in none of 7 before. (By
+  derpcrawler, pull request 119, with these measurements.)
+- **Where a network cuts each connection after a few packets, a download runs on.** Such a network remembers the port of a
+  connection for three minutes. After two all of them had been had, and it stood still, or nearly. Twice as many are taken in turn
+  now, over UDP and fake-TCP, and none sooner than it has rested. And from far away it was now and then taken that connections which the
+  server begins go on there, for what was still under way by the last ones counted for the next. All went by such then, the session
+  was lost, and a download stood for ten seconds, or for good. With 25 packets to a connection there are 16 to 21 Mbit/s over fake-TCP
+  in the third minute from 60 ms away, for none, and 3 to 10 from 290 ms away, for 2; and over UDP from there 3 without a break, for 2
+  with some.
+- **Where a network cuts each connection after a few packets, a website that helps there no more is left at once.** Some let those be
+  that ask for certain ones. A client that has found one asks for it from then on, also after a new start. When its connections were cut as
+  well, each one that asked for another website was closed again as soon as it was there, for a better one was held to be known. So there
+  was a new one each round trip, and hardly anything came; and the next session began with the same website. With 25 packets to a
+  connection, over fake-TCP from 60 ms away, one small request in twenty was answered within a second, and 999 in a thousand are now.
+  (Found by derpcrawler, issue 120.)
+- **A server whose network card leaves checksums to the system is as fast by all of its ports.** Linux gets them wrong then, from 6.11
+  on, for datagrams that it is given together and that leave by another port than the one listened on, as they do for a client that
+  came by one that no program has. None of them arrived, and it had 5 to 15 Mbit/s of 180. Each connection is asked now whether
+  they do, and has them one by one until then. (`ethtool -k` says `tx-checksumming: off` of such a card.)
+- **A line that was down for a second is not taken for a network that cuts connections.** Under a look another connection is
+  opened where one falls silent, and the traffic goes on by whichever is answered first. The silent one had been asked once, while
+  the line was still down; so it counted as cut, and its website was given up for a day. Two such made a rule, and many more
+  connections were opened at once, to be ready for the next: on a line that loses a tenth, and was down for a second four times in
+  half a minute, up to 37 in one second. Now the silent one is asked each time that another is, and it is 11 at the most. And where
+  connections ended after thousands of packets, as all do when a router is started again, that is put down to the network for
+  ten minutes and no longer for a day.
+- **A session comes to its speed where long packets do not pass.** A client that knows what the line had last time has the first page
+  sent at three quarters of that, and how it arrives says how to go on. Where those packets were too long for a link on the way it was never
+  said, and the session stayed below what the line carries. By 100 Mbit/s and with nothing longer than 1300 bytes a first page of a
+  megabyte takes 255 ms for 273, and a download after it has 91 Mbit/s for 86. And a speed that was found to be too high is no longer taken up
+  again after the next pause. (Found by aborkun, pull request 112.)
+- **The processor has less to do.** To seal a packet and to open one leaves nothing behind that has to be cleared away: 7 % less for the
+  two on an EPYC Milan, 4 and 6 % on a Ryzen with AVX-512. On a processor with AVX2 and no GFNI the repairs of 128 or 256 packets take
+  15 to 25 % less where those are no longer in its near cache. And beside 512 streams that lie idle a download takes 5 % less.
+  (By aborkun, pull requests 104, 105, 116 and 117.)
+- **And some things that few will have met**, all but the last found by aborkun. A server on Linux whose memory was all used took that for no limit
+  on it, from then on (pull request 106). Where a line loses more than two thirds, a first page that is sent too fast is slowed down for its losses too
+  (110); and it is not for a report that came late (107). What a session says of its line just as the client goes to another server is not kept
+  as that one's (115). A client hears at once of a change of its paths that comes while it looks at them (114). A server begins no
+  connection to an address that only stands for a machine of the network (109). And streams that are over are let go of everywhere (108).
+  And under the TLS look a server's answer whose first part came twice was not read at times, where a line takes no segment longer than 536 bytes.
+
+## 314.72 — 2027-01-01
+
+It works with any 310, 312, 313 or 314 at the other end.
+
+- **A client that is given one port of its server alone, `-server-ports 443`, no longer ends by itself.** Under the QUIC
+  look it did, since 313.91, when a session fell silent: in a network that cuts connections nearly at every start, and else when
+  the line was gone for a moment. Two ports, or none given, had nothing of it. (Found by derpcrawler, on X.)
+- **Two machines behind one address no longer get in each other's way where a network cuts connections.** Such a network counts by the port
+  that a connection comes from, and remembers it for minutes. With the same password both went through their ports in the same order, and what one
+  had just used up the other came to next. After one had used some thousand the first answer took 2 s at the other, and
+  takes 0.2; and it no longer concludes that nothing helps there. (Found by derpcrawler.)
+- **A session goes on at its speed where the network holds down each connection that has brought much.** With several
+  ports at the server a session uses up to four connections, or ten with `paths = 4`. There are networks that let each bring some
+  hundred megabytes, and next to nothing after. When all had come to that, none was exchanged any more, and the session stayed
+  at a few kilobytes a second until it was made again. Now the client begins another when all of them lose more than they did, in
+  the place of the worst; and if that brings most of what comes, it exchanges the others too. Where each is held to 40 kB/s after
+  140 MB, by 100 Mbit/s and 190 ms, there were 2 Mbit/s left after two minutes, and there are 75 now. (Reported by zmm-wang,
+  issue 103.)
+- **A connection begun in the place of a worse one is measured by what it loses itself.** In a look the server went on with what
+  the one before had lost, and was slow to take it up. For that both ends are to be new.
+- **A look under TCP headers gets through where packets have to be short.** Where the ends know that none of more than 1321
+  bytes passes, or 1341 over IPv6, as in many tunnels, no session came up: a client read the first segment of the server's
+  answer alone, and what it needs of it is in two there. It puts them together now, whichever version the server is. (Found by
+  shuzijun, pull request 102.) And where a link on the way takes less than 1440 bytes and the ends do not know it, what is
+  sent again goes in segments that pass as well. By 40 ms a session is there after 0.5 to 1 s, which took more than five or
+  did not come. For that both ends are to be new.
+- **Several who download at once from a server of one processor each have their share.** Of three, by 40 ms and a hundredth lost, one
+  had 1 or 2 Mbit/s for as long as it went on, and the others all the rest: 320 to 740 each now. Where the server was busy to its
+  limit, whoever had just written to its socket had it again before another that waited for it was awake. By two processors four
+  who download have a fifth more between them. (Servers on Linux.)
+- **A page beside a download that comes another way is no slower than the page before.** What the download took of the line while one
+  was under way was never given back, and each went more slowly, down to a quarter of what there is. By 20 Mbit/s one page of ten took 187
+  ms, and takes 133.
+- **Where a network cuts each connection after a few packets, the next one is always had in time.** That one was spent could go
+  unnoticed if it was so in the very moment that its length was set, and then nothing went for half a second.
+- **A server that listens at several ports, `-listen :443,8443`, prints its links.** With `-link` it said `the link does not
+  parse` and ended.
+- **What a site pushes all the time comes no later beside a download than it did before 314.67**: by 80 Mbit/s that lose 16 % in
+  spells 255 ms in the middle, for 260.
+- **The documentation is written anew**, by what you want to do: [run a server](docs/server.md), reach
+  [your own machines](docs/machines.md), get through [difficult networks](docs/difficult-networks.md), carry
+  [one application](docs/udp.md), or find out [what is wrong](docs/troubleshooting.md). [How it works](docs/how-it-works.md) is
+  a fifth as long, and what was measured has a [page of its own](docs/measurements.md). The example files have every setting
+  there is, with a line on what it does and what holds without it.
+
+## 314.67 — 2026-12-31
+
+- **Where a network cuts each connection that is begun at your end after a few packets, the server begins them.** Some let
+  those be that are begun outside. The client says which it is about to open, and the server sends the first packet of it.
+  Behind a wall made like that a download has all the line, by whatever site's name, and had 1.2 Mbit/s. Whether it helps is
+  found out in three round trips by a connection that carries nothing else; where it does not, nothing is slower. It needs a
+  look and both ends new. It cannot help behind a router that changes the ports of connections, as many mobile networks do.
+  `knock = false` turns it off. (That such networks let those be was found and measured on a real line by derpcrawler, on X;
+  this has not run in such a network yet.) ([How](docs/how-it-works.md#when-every-connection-is-cut-after-a-few-packets))
+- **The first page in a network that cuts connections no longer stands still.** That the first one was cut showed in nothing: an
+  answer stopped half-way, and a client that only listened asked after 27 s. By the system proxy the first page of 200 kB took
+  up to 30 s, and takes one; by the adapter as well, if nothing else was asked for. Until a connection has come past
+  64 packets, acknowledgements ask the server for a word. No packet of the client's is there for that.
+- **Which website's name gets through is found out sooner**, where a network goes by that: the twentieth of the 29 after 9 to 13 s
+  with one route, and it was 19; with four after 4 s, and it was 16. Each trial takes as many packets as it needs at once. Where
+  none gets through, the search ends after 6 to 16 s; with several routes it never did, for what they tried in the same moment
+  was not counted.
+- **After a pause no part of a page goes to where nobody is any more.** Where connections are cut and a device has several
+  routes, the server sent what the first of them could not take by another that the home router had let go of. After a pause of
+  45 s a page of 60 kB took up to 3.7 s at 200 ms, and takes 1.07, as where nothing is cut.
+- **Two devices with the same address in the tunnel both work** (a server with `-multi`). A copied configuration has the same,
+  and yamabiko draws one at random: of ten devices two have the same in one case out of five. They took it from each other, and
+  with it the answers to DNS and all other UDP. Tried with two, the first had 9 of 200 answers as the other came, and none after
+  that. Now the later one goes by a free address at the server, which writes it into its packets both ways: the first had 198 of
+  200, and all after that, and so had the other. A device that begins again keeps its address. Only the server has to be new.
+- **A network of machines that nobody uses is quiet, also where it was begun on a server** and a computer was invited with
+  the network's key. There each machine sent some ten thousand packets a second, and had a processor busy with it. An
+  invitation that the key has signed is taken back, once it was used or has run out, by the first machine that may admit
+  others; where that had come in by such a one itself its word did not count, and it said it again for ever. For the same
+  reason it could not put out a machine that the key has signed for, and can now. It is that machine that has to be new,
+  and it is best updated first. (Reported, with all that it took to find it, by mowind, issue 101.)
+- **What nobody waits for goes last, if yamabiko says so of it**: updates, backups, copies to a cloud
+  ([`goes:last`](https://github.com/AFK-in-RL/yamabiko/blob/main/docs/routing.md#what-nobody-waits-for)). The server sends all else before that, and it has what this leaves.
+  With eight such downloads by a line of 130 Mbit/s another one has 70 Mbit/s in place of 10. There is nothing to set at the
+  server.
+
+### Faster
+
+- **By a line of a few megabits a page beside downloads comes five times as soon.** Whose turn it is goes by what each connection has
+  sent lately, and lately was a round trip: by 5 Mbit/s and 40 ms two packets for each of eight downloads, so that a page was soon
+  one of nine. It is of 64 kB at the least now for each that has something to send, and 30 kB take 0.11 s in place of 0.52. By
+  20 Mbit/s, simulated, it is 60 ms for 97. A connection that has just brought much is not behind for that any more when a page is
+  asked for on it.
+- **Where what is more than a few megabits is dropped, the line is no longer filled with repairs.** A download that goes so slowly
+  was taken for a short answer that somebody waits for, and each packet of a page for its last one, and both have several repairs
+  for each packet. And what is dropped so was made up for as a line's own loss is, by sending more. By 5 Mbit/s a download of
+  eight connections had 0.6, and a page beside it took 4.0 s: now it is 3.0 and 0.18. A small machine in front of a private line
+  is such a line in the evening. Several can be used at once ([how](docs/server.md#small-machines-in-front-of-a-server)): with four
+  the download has 16. For these two the server is to be new.
+- **A session begins at the speed that the line had.** The first page went as over any line, and a download had its speed to
+  find. A server that was started again, or had not seen a client for an hour, did not know the line any more. Now the client
+  remembers what each server told it, for each network, and says it when it comes again. By 300 Mbit/s and 60 ms the first
+  1 MB of a client that comes back takes 92 ms, for 265. Simulated, by 1000 Mbit/s and 150 ms it takes 166 ms for 752, and by the
+  80 Mbit/s that an evening leaves, 16 % lost, 313 for 768. Both ends are to be new.
+- **Where a transfer fills the processor, what else is asked for waits a third less.** The end that sends looked at what had come
+  after a thousand packets. It does after 128 now if somebody waits for something. Beside a download that takes two cores all
+  they have, 20 ms there and back, half of the requests took 40 ms and one in ten more than 54; it is 27 and 34 now. The
+  download is 1 to 3 % faster.
+- **A download takes less of the way back.** What it says of itself, for each eight packets and each that is lost, was 22 Mbit/s
+  beside a gigabit that loses 5 %; it is a third of that now. Simulated, both ways at once by 1000 and 50 Mbit/s: an upload has
+  44 Mbit/s for 38. By 300 and 2 one request in a hundred takes 136 ms for 161. Only the end that receives is to be new.
+- **In the QUIC look a session is there after one round trip where the line loses, too.** The four datagrams of its handshake
+  have all to arrive, and else it goes again after 300 ms, as a browser's does. Now four names are asked for at once, as by a
+  page. Simulated, 60 ms: with 5 % lost each way one beginning in ten took 360 ms, and takes 61; with 20 % one in two did, and
+  one in ten a second. A client with one name of its own (`-look-name`) asks as before, and so does one whose line is known to
+  lose nothing. Only the client is to be new.
+
+### Fixed
+
+- **Where each connection is cut after a few packets, a name is found though its first connection came to nothing** (a client
+  with a look and several names). If that had a port of yours that was used up, nobody asked what had become of it, or the name was
+  passed over from then on. With every second port used up 11 of 46 starts had not found the one that gets through after ten
+  seconds, some never; now 18 of 18 have it within eight. And the very first connection has a port that no run before it had, as those
+  after it do. Only the client is to be new. (Found by derpcrawler, on X.)
+
+## 314.03 — 2026-12-30
+
+- **Who has a password of a server could end it, or take its memory.** Nobody without one can. All of it is mended, and
+  only the server is to be new for that:
+  - One packet of a stream with the highest number there is held up whoever heard it for good, and two ended the program,
+    a server with `-streams` or `-mesh` or its client. (Found by aborkun.)
+  - A server without `-mesh` ended by a packet from an address that networks of machines have for themselves, since
+    313.05. (Found by aborkun.)
+  - There was no end to the sessions that one could ask for. 5000 of them, in two seconds, took 519 MB. They have half
+    of the server's memory now, and with that full who has the most loses some, those that he does not use first.
+  - Each new handshake looked through all of the last four minutes, and what was begun in pieces had no bound.
+- **A client that moves twice at once leaves nothing open at a relay**, or at a server that it comes by to another (`to`): what
+  the first session had there goes to the last, whichever move is heard of first. (Found by aborkun.)
+- **No client reaches where a cloud tells the server's host who it is**, and gives it passwords for that: 169.254.169.254, and the
+  few like it. Whoever had the server ask there was the server. The networks that the host is on stay open to its clients, as
+  before; [the threat model](THREAT-MODEL.md) says so.
+- **In a network of one's own machines one has nothing by way of another that it may not have itself.** A machine that may see to
+  another (`manage`) could have that one bring machines in, or change it, if that one may (`admit`). Who is in the network is said
+  at a machine that may, now, and at no other for it. From a server or a friend's machine, which may ask nothing here, only
+  answers to what was asked of it are let in; it no longer has the programs here asked what they are; and a machine that says it is
+  where none can be is not called there. Each machine has that when it is new itself.
+- A configuration that does not parse is told of by the line's number, and no longer by what is on it, which may be a password.
+- **A fake-TCP server worked for nothing with every packet of a client that has no look** (Linux, 313.05 to 313.91). When it
+  takes a connection over it tells its system that what that has sent has arrived, for the system not to send it again. It
+  said so by a number that the system took for old, and so said it again with the next packet, eight times each. An upload
+  had 121 Mbit/s by two cores, and has 688. Nine in ten small requests after it were answered within 76 ms, and are within 41,
+  where 40 is the way there and back. A download goes 6 % faster. Only the server is to be new.
+- **Where each connection is cut after a few packets, whatever name it asks for, one of the ports that were given may be closed
+  too** (a client with `-server-ports`). A route kept to the port that it had begun at: with that closed nothing was answered for 7
+  to 16 s. Now its next connection is asked for at each of them, and it goes on by the one that answers: the slowest request
+  takes 0.5 to 1.3 s. Only the client is to be new. (Found by derpcrawler, on X.)
+- **A name that gets through there is not given up for a port that something had used.** Such a network counts by the port
+  of yours, whichever program had it, and forgets it after three minutes. Begun again soon, a client got one that was used
+  up; its connection was cut after 5 packets, where others are after 18, and the name was not asked for again for a day. One
+  that ends long before the others, or long after, says nothing of its name now. And the ports are taken one after another,
+  from where the last run had got to. Begun again after a run that had used most of 500 ports, three runs of six had full
+  speed, and now all do, within three seconds. (Found by derpcrawler, who counted what each port had carried.)
+- **A server on the same network that stops answering is not flooded** (a client with a look, 313.90 and 313.91). Where its answers
+  had taken no time by the clock, a millisecond on Windows, connections were opened to it one after another without a pause,
+  hundreds in a second, until the system had no more sockets. It is a dozen now.
+- **A lost packet is rebuilt where another of its stripe came by a second path as well.** With the first of a stripe lost and
+  the last here as such a copy, the stripe was taken for whole and what would have rebuilt it was let go of: it was sent
+  again. (Found by aborkun, pull request 91.)
+- **On an ARM processor without SHA-3 a limit on memory holds from the start.** A router held to 64 MB was taken for one
+  that has enough, for as long as the program ran. (Found by aborkun, pull request 93.)
+- **On a host whose own programs have ports up to 65535 clients go out by those**, and not by 32768 to 60999. And a port that
+  a program of the host's was spoken to at is kept from clients for a day, and no longer for as long as the server runs. (Found
+  by Hy1an, issue 95, and lurui1997, pull request 99.)
+- **On a Mac fake-TCP goes beside another VPN.** Where that has the default route the system dropped what was sent, though the
+  server's address was kept out of it, and the handshake timed out. It leaves by the network's own interface now. (Found, mended
+  and tried over a real line by derrick5335, issue 94.)
+- A stream that is reset gives back at once what it had not sent, and without `-fec` a packet is copied once less (found
+  by PatchouliTC, pull requests 90, 97 and 98). A connection that goes on in the next run of the program lets go of its packets as it did
+  before (aborkun, pull request 92).
+
+## 313.91 — 2026-12-30
+
+- **On one home line behind Russia's firewall a name gets through at UDP 443 and 8443, and at no other port**, as derpcrawler,
+  on X, measured there; other networks differ. With `server-ports = [443, 8443]` yamabiko goes to those two ports of its
+  servers, to both, and to no other; when one is closed all goes on by the other. The panel has it in Settings, Wire. The server
+  stays as it is: on Linux it answers at every UDP port that no program has, if the provider lets them in. In a node's link it
+  is `ports=443,8443`, for `tsubasa-tun` `-server-ports`, and a server's `-listen` takes several ports by commas.
+  ([What to do there](docs/setups.md#where-each-connection-is-cut-after-a-few-packets))
+- **A name that you give later is tried at once.** When it was known that connections are cut there, a new one had no turn for a day.
+  (Found by derpcrawler.)
+- **That they are cut is found out sooner, and from far away too.** Such a firewall stands at your door, and what the server says has
+  come all the way before it is counted. Measured so, by one route, the slowest request of the first seconds takes 0.5 s over 40 ms
+  there and back, for 2.1, 0.6 over 60 ms, for 2.4, and 1.9 over 200 ms, for 6.7; after that each takes what it does without a
+  firewall. With several routes to a server that far it holds now as well. A server of 313.90 does for all of it.
+
+## 313.90 — 2026-12-30
+
+- **Made for Russia's firewall: where each connection has a few packets and then none, a session goes on by one after
+  another** (a client with a look). That is how it treats connections to many data centres abroad. Handshakes are answered, so
+  no name looked cut off: the client went from one to the next for good, with a new session every second or two. Simulated by
+  what was measured there, 25 packets to a connection, both ways together, 0 to 24 of 399 requests were answered in 40 s; now
+  all are, as soon as with nothing between, and what is open stays open. The client
+  finds out how far connections get, by the server's address, the name and the transport, says so to the server, and looks for a
+  name whose go on; from then on nothing is held back. Such a name has to be yours: `-look-name` takes several now, with commas.
+  Without one a download has about 1 Mbit/s. Both ends are to be new: a server of up to 313.71 answers nearly all, too, but
+  most after one to three seconds.
+  `-renew-flows=false` turns it off. ([How it goes](docs/how-it-works.md#the-quic-look),
+  [what to do there](docs/setups.md#where-each-connection-is-cut-after-a-few-packets)) (Measured there by derpcrawler, on X, who also
+  found that names which are cut were never given up.)
+- **An update that has stopped coming says so after 20 s.** It could be minutes, and what it said then was a page of
+  address.
+
+### Faster
+
+- **Where much is lost, a processor with AVX2 and no GFNI has less to do** (AMD's before Zen 4, Intel's before Ice Lake).
+  Many repairs are made at once there, out of sums that are looked up, in 29 % less time on an EPYC of the second generation
+  and 41 % less on one of the third. With 20 % lost a download goes 9 % faster on the former and an upload 6 %, and the
+  download takes the server 9 % less of the processor and the client 7 %.
+- **Encryption takes a quarter less time without the wide AES instructions too** (AMD's before Zen 3, Intel's before Ice
+  Lake, and the small ones that have no AVX), and half the time for a small packet: on an EPYC of the second generation 426 ns
+  for 1400 bytes, where it took 566, and 73 for 64, where it took 141. With 256-bit ones it takes 4 to 8 % less.
+- **Error correction has a kernel for a Celeron N5105 and its like**, which have GFNI and no AVX. It has not run on one yet; on
+  another processor it takes a third less time than what they had.
+- **With many connections open and at rest an end takes less of the processor.** Each turn went over all of them four
+  times, to find that none has anything to send; that is remembered now until one has. With a download, pages and
+  datagrams on one connection the two ends take 19 % less beside 128 at rest, and 32 % less beside 512. And the
+  list of them is no longer made anew each turn. (By PatchouliTC, pull requests 83 and 89.)
+- **A connection that was cut costs less** (a client with a look). The route goes on by another in the same session, and no
+  longer by a new one: the longest that a request took was 1.02 s, where it was 1.14 (60 ms there and back, simulated, six
+  runs each).
+
+### Fixed
+
+- **A stranger's page comes whole from a site with short connection IDs** (a server whose clients have a look, up to 313.71).
+  Who is no client is carried to a real site, and has at most three times what it sent until its address is known to be its
+  own. That was told by the site's IDs, if they have 8 bytes; quic-go's servers have 4, and 30 of 30 pages of 200 kB stood
+  still, which told the server from the site. The site's word for the handshake is enough now. (Found by derpcrawler.)
+- **An answer that stops with its first packets is asked about after a round trip or so.** A client that only listens had
+  nothing to notice by that its connection was gone, and the page stood still until the next keepalive, for 28 s in one test.
+- **A server keeps CVE-2026-157840 ("ConfusedTCP") from its host**, on Linux with nftables. A kernel before 7.4 (7.3.11,
+  6.18.71) that has IPv4, IPv6 and a port open by TCP can be crashed from afar by forged ICMP errors about packets from
+  127.0.0.6. None ever leaves a host from there, so they are thrown away: for all of the host's ports, while the server runs.
+  Update the kernel all the same once your system has it.
+- **What strangers can take of a server is bounded where it was not.** Only the server is to be new. (312.25 to
+  313.71. Most of it found by THENOUNS, thcnom on X.)
+  - Halves of QUIC hellos were kept by number and not by length, 500 MB of them at the most, without a password. It is
+    13 MB now.
+  - Halves of TLS hellos (fake-TCP) could take every place, and a new client who came in the TLS look was not read then.
+    The eldest makes room for it now, as over QUIC.
+  - The tenth of a core that may go into looking whether something is a client's holds for the TLS look too, and for hellos
+    that are recorded or not whole; and the kernel's limit on what strangers send holds for TCP.
+  - What comes with nothing on, with obfuscation and in a look are counted apart in it: a flood in one kept out the new
+    clients in all three.
+- **An end that is busy for a few seconds is not taken for a line that lets only short datagrams through** (313.05 to
+  313.71). A full queue has room for a short one where it has none for a long one, which looks the same. Taken for that as
+  a session began, datagrams were of 500 bytes for the next 30 s, and a stream whose packets had been cut longer stood
+  still for as long. Now it is asked again within a second, and what was cut longer goes as it is. Each end sees to what it
+  sends itself.
+- **A server held to little memory is not killed by many downloads.** Each stream kept 8 MB of what waits to be sent, and the
+  garbage and the kernel's buffers went past the limit together. The 8 MB are for all of a client's streams now, what the
+  kernel holds has a bound, and the program keeps a third free for it. Held to 300 MB, as a container may be, 32
+  downloads of one client killed it; it takes 265 MB now for 96, of six. With memory enough 16 downloads take 110 to 140 MB, for 370 to 410, and are as fast.
+  (Found by derpcrawler.)
+- **By a link that takes shorter datagrams, what goes packet by packet is not repaired many times over** (`-fec`;
+  313.05 to 313.71): a call or QUIC by a phone's network, say, or by a tunnel in another. What was lost for its
+  length counted as lost by the line, and so did the repairs of it that were asked for again and again.
+  Simulated, by a link that takes 1392 bytes: 5 Mbit/s had 2 to 4 repairs to a packet for its first six
+  seconds, where it has one to every two or three now, and 1 Mbit/s had 7 to 22, where it has one or two.
+  Only the end that sends is to be new. (Found by aborkun, pull requests 80 and 81.)
+- **On a fast line that loses a lot it is found sooner how long datagrams may be there.** Simulated, 450 Mbit/s that lose
+  a quarter: half of the sessions went down to 508 bytes, now and then for half a minute; it is one in five
+  now, and nine in ten are right within 0.4 s. (Found by aborkun, pull request 78.)
+- Of several datagrams that go at once on a stream, one of which fits no packet, the others come once and not twice. A
+  repair that was asked for does not stand in for those that make sure of the end of a burst. And a session at
+  rest keeps none of the packets of its last repairs. (Found by aborkun, pull requests 76, 79 and 77.)
+- **`-link` gives the server's IPv6 network too**, where the tunnel has one and all clients share a password. (One of up to
+  313.71 cannot begin with a link that has both: the yamabiko is to be newer.) And a `-look-site` that is an address of the
+  server's own is not in the link as the name to ask for. (Found by Hy1an, issues 84 and 85.)
+- The metric `tsubasa_loss_ratio` said of itself that it is what repair leaves. It is what the line loses, before that.
+  (Found by Hy1an, issue 87.)
 
 ## 313.71 — 2026-12-29
 
@@ -522,8 +845,7 @@ One connection, 20 ms, both ends on one machine, in Mbit/s, 310.30 and 310.34:
   (Intel from Ice Lake, AMD from Zen 3), 512 bits at a time with AVX-512: a
   packet takes a third to a half of the time. On a Ryzen 9 9950X3D one of 1300
   bytes is sealed in 70 ns, from 211, and on a Xeon 8457C in 139, from 365.
-  The AES-256-GCM is this project's own; `THREAT-MODEL.md` says what that
-  means, and `-tags purego` builds without it.
+  `-tags purego` builds without them.
 - **Error correction makes up to four repairs at once** with AVX-512, GFNI or
   AVX2. With AVX-512 on the same Ryzen the packet layer's 3 repairs of 16
   packets take 0.66 µs, from 1.18, and 12 of 32 take 2.5, from 7.5; the
@@ -2252,10 +2574,8 @@ licence from the author (see the README).
 
 - **`-cc`, congestion control.** Paces on the queueing delay towards the
   peer. In loopback tests it fills bottlenecks from 60 KB/s to 8 MB/s and
-  keeps the delay near its minimum; it has not been measured under load on a
-  real long path. Off by default.
-- **`yamabiko`'s `direct` bucket in per-application routing.** The least
-  proven path of the client; see yamabiko's limits.
+  keeps the delay near its minimum. Off by default.
+- **`yamabiko`'s `direct` bucket in per-application routing.**
 
 ### Known limitations
 
@@ -2266,9 +2586,6 @@ that a first user meets:
   applications fall back; on Windows a TCP connection learns of the refusal
   after about two seconds (the system's own retries), and a UDP application
   is not told at all and has to time out.
-- The handshake's cryptography is built from standard primitives and is
-  tested and specified, but has not been reviewed by anyone outside the
-  project.
 - A tunnel takes one round trip longer to open than the handshake alone would,
   for the exchange that follows it.
 

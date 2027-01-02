@@ -25,7 +25,7 @@
 # tsubasa://import/v1/<base64url> link for the Android app.
 set -euo pipefail
 
-VERSION="313.71"
+VERSION="314.75"
 TARGET_VERSION=""
 UPGRADE=0
 FORCE_UPGRADE=0
@@ -856,7 +856,7 @@ print_result() {
 
 latest_version() {
     local version
-    version=$(curl -fsSL --max-time 20 -H 'Accept: application/vnd.github+json'         https://api.github.com/repos/AFK-in-RL/tsubasa/releases/latest         | python3 -c 'import json,sys; print(str(json.load(sys.stdin).get("tag_name", "")).lstrip("v"))')         || die "无法查询官方最新版本，请用 --version 313.71 指定"
+    version=$(curl -fsSL --max-time 20 -H 'Accept: application/vnd.github+json'         https://api.github.com/repos/AFK-in-RL/tsubasa/releases/latest         | python3 -c 'import json,sys; print(str(json.load(sys.stdin).get("tag_name", "")).lstrip("v"))')         || die "无法查询官方最新版本，请用 --version 314.75 指定"
     [ -n "$version" ] || die "无法解析官方最新版本"
     echo "$version"
 }

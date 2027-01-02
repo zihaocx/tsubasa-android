@@ -12,13 +12,13 @@ import (
 	"testing"
 )
 
-// widths runs f with each width this processor has.
+// widths runs f with each width this processor has, and with none.
 func widths(t *testing.T, f func(t *testing.T)) {
 	if width == 0 {
-		t.Skip("this processor has no wide AES: the standard library does the work")
+		t.Skip("this processor has no AES that is used: the standard library does the work")
 	}
 	defer func(w int) { width = w }(width)
-	for _, w := range []int{512, 256} {
+	for _, w := range []int{512, 256, 128, 0} {
 		if w <= width {
 			width = w
 			t.Run(strconv.Itoa(w), f)
@@ -108,6 +108,13 @@ func testGCM(t *testing.T) {
 	}
 	try(65535, 13)
 	try(1<<20+7, 5000)
+	packet, head := make([]byte, 1200+tagSize), make([]byte, 8)
+	if n := testing.AllocsPerRun(100, func() {
+		var nonce [nonceSize]byte // which stays on the stack
+		_, _ = g.Open(packet[:0], nonce[:], g.Seal(packet[:0], nonce[:], packet[:1200], head), head)
+	}); n > 0 && width > 0 {
+		t.Errorf("a packet sealed and opened leaves %v pieces to the collector", n)
+	}
 }
 
 // Any bit changed, of the ciphertext, the tag, the nonce or the data, and

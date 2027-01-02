@@ -24,6 +24,7 @@ type View struct {
 	First     int       // and let there be at the first
 	Pacing    float64   // bytes per second it sends at
 	Bandwidth float64   // bytes per second the path delivers; 0 before it is known
+	Lasts     float64   // and what it does for long, if that is known to be less
 	BDP       int       // the path's worth: that rate over the round trip with no queue of this end's on it
 	MSS       int
 	ProbeRTT  bool // the rate control is emptying its share of the path
@@ -56,6 +57,9 @@ type View struct {
 	Knee         float64
 	Resume       string
 	Keep         time.Duration // the queue the rate keeps on the way out while it cruises
+
+	Scarce bool // the path's flow takes few packets, and
+	Left   int  // so many more (Lend)
 }
 
 // InitialRTT is the round trip a path is taken to have before one is
@@ -73,6 +77,10 @@ func (e *Estimator) View() View {
 	if e.lengths != nil {
 		passes, drops = e.lengths.passes, e.lengths.drops
 	}
+	left := e.lends.n
+	if e.newest >= e.lends.from {
+		left = max(left-int(e.newest-e.lends.from)-1, 0)
+	}
 	var since time.Time
 	if si := e.sentAt(e.oldest); si != nil && e.sum > e.ackSum {
 		since = e.epoch.Add(si.at)
@@ -80,14 +88,22 @@ func (e *Estimator) View() View {
 	return View{
 		SRTT: e.srtt, RTTVar: e.rttvar, LastRTT: e.lastRTT, MinRTT: least, Queue: e.queue, Stood: r.qLast,
 		Out: e.out, OutLeast: near, OutKnown: e.outOK, First: r.initCwnd, OwnLoss: (e.own.sent - e.own.recv + 1) / (e.own.sent + 2),
-		InFlight: int(e.sum - e.ackSum), Since: since, Heard: e.heard, Window: r.cwnd(), Pacing: r.pacingRate(e.srtt),
-		Bandwidth: r.bw.get(), BDP: r.bdp(), MSS: r.mss, ProbeRTT: r.mode == bbrProbeRTT,
+		InFlight: int(e.sum - e.ackSum), Since: since, Heard: e.heard, Window: r.cwnd(), Scarce: e.lends.n > 0, Left: left, Pacing: r.pacingRate(e.srtt),
+		Bandwidth: r.bw.get(), Lasts: r.lasts(), BDP: r.bdp(), MSS: r.mss, ProbeRTT: r.mode == bbrProbeRTT,
 		Delivered: e.last.Bytes, At: e.last.RecvAt, Fated: e.fated, Lost: e.lost, OwnFated: e.ownFated, OwnLost: e.ownLost,
 		Passes: passes, Drops: drops,
 		Mode: r.mode.String(), Round: r.round, Filled: r.filled, Steady: r.mode == bbrProbeBW, Sought: r.sought, Sampled: r.pathSampled, Told: e.told, LimitedUntil: e.limitedUntil,
 		LossFactor: r.lossFactor(), LossBelow: r.lossDown, LossAt: r.lossUp, LossKnown: r.fateRuns > 0,
 		Overdriven: r.congested, Knee: r.knee, Resume: r.cr.outcome, Keep: r.keep(),
 	}
+}
+
+// Lend says that of the packets from a counter on the path's flow takes n, 0 for any number.
+func (e *Estimator) Lend(from uint64, n int) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.changes.Add(1)
+	e.lends = credit{from, n}
 }
 
 // Offer is what a sender says before it sends: it has waiting bytes that
@@ -242,7 +258,7 @@ func (e *Estimator) Seed(rtt time.Duration) {
 	e.mu.Lock()
 	e.changes.Add(1)
 	if e.srtt == 0 && rtt > 0 {
-		e.srtt, e.rttvar, e.seeded = rtt, rtt/2, true
+		e.srtt, e.rttvar, e.seeded, e.rate.seed = rtt, rtt/2, true, rtt
 	}
 	e.mu.Unlock()
 }

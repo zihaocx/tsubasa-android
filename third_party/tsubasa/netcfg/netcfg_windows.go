@@ -105,10 +105,11 @@ func SinkIPv6(tunName string) (func(), error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := netshRun(windowsIPv6SinkArgs(idx, true)...); err != nil {
+	sink := routeSpec{prefix: GlobalIPv6, iface: strconv.Itoa(idx)}
+	if _, err := winAddRoute(sink); err != nil {
 		return nil, err
 	}
-	return func() { _ = netshRun(windowsIPv6SinkArgs(idx, false)...) }, nil
+	return func() { _ = winDelRoute(sink) }, nil
 }
 
 // SetupDNS gives the TUN adapter servers as its resolvers and the lowest

@@ -28,6 +28,8 @@ import (
 // documented 128 KiB and 64 MiB). 4 MiB is a good throughput/footprint balance.
 const ringCapacity = 0x400000
 
+const comesBack = 10 * time.Second // an adapter that the system installs, at the most; it was 62 ms
+
 // wintunPath is where wintun.dll is loaded from: beside the executable, by its
 // full path, and nowhere else. This process runs elevated. Loaded by bare name,
 // a wintun.dll missing from the application directory would be looked for in the
@@ -108,7 +110,14 @@ func Open(name string) (*Device, error) {
 	if adapter == 0 {
 		return nil, fmt.Errorf("tun: create Wintun adapter %q (run as Administrator?): %w", name, e)
 	}
-	session, _, e := procStartSession.Call(adapter, ringCapacity)
+	// Now and then the system installs an adapter once more right after it was made (CM_PROB_REINSTALL): it takes it away for that and puts it
+	// back, and meanwhile there is nothing to open.
+	var session uintptr
+	for end := time.Now().Add(comesBack); ; time.Sleep(10 * time.Millisecond) {
+		if session, _, e = procStartSession.Call(adapter, ringCapacity); session != 0 || !isErrno(e, windows.ERROR_FILE_NOT_FOUND) || time.Now().After(end) {
+			break
+		}
+	}
 	if session == 0 {
 		procCloseAdapter.Call(adapter)
 		return nil, fmt.Errorf("tun: start Wintun session: %w", e)

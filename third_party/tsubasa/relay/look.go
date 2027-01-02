@@ -70,6 +70,8 @@ func (c Config) shaped() bool { return c.Obfs || c.lookQUIC() || c.lookSegments(
 // (which sent again 300, 600, 1200 and 2400 ms after its first flight).
 const lookResend = 300 * time.Millisecond
 
+const sitesAtOnce = 4 // Client.atOnce
+
 // How long the look's site is given to take a connection, and to answer when it is asked
 // what its answer looks like; and how often it is asked, and again (its certificate changes).
 const (
@@ -119,9 +121,9 @@ func untilAnswered(wc wireConn, within time.Duration, flight [][]byte, again fun
 	start := time.Now()
 	end := start.Add(within)
 	say := func(d [][]byte) error { return writeAll(wc, d) }
-	repeat, ahead := say, func() bool { return false }
+	repeat := say
 	if tcp, ok := wc.(streamWire); ok {
-		say, repeat, ahead = tcp.Say, tcp.Again, tcp.Ahead
+		say, repeat = tcp.Say, tcp.Again
 	}
 	if err := say(flight); err != nil {
 		return nil, 0, err
@@ -136,13 +138,14 @@ func untilAnswered(wc wireConn, within time.Duration, flight [][]byte, again fun
 		_ = wc.SetReadDeadline(next)
 		n, err := wc.Read(buf)
 		if err == nil {
-			if sess, err := take(buf[:n]); sess != nil || err != nil {
+			sess, err := take(buf[:n])
+			if sess != nil || err != nil && err != mimic.ErrGap {
 				return sess, time.Since(start), err
 			}
-			if missing || !ahead() {
+			if err == nil || missing {
 				continue
 			}
-			missing = true // there is an answer, and its beginning was lost: it is asked for at once
+			missing = true // there is an answer, and a part of it was lost: it is asked for at once
 		} else if !isTimeout(err) {
 			return nil, 0, err
 		}
@@ -334,27 +337,41 @@ func unmapped(a netip.AddrPort) netip.AddrPort {
 	return netip.AddrPortFrom(a.Addr().Unmap(), a.Port())
 }
 
-// lookLong takes a datagram that begins with a long header: part of a
-// handshake flight, or something from a stranger. What strangers' flights cost
-// to look at is of the budget for that (trialGate). Past it only those are looked
-// at that come from where a client was, and under that client's key alone.
-func (s *Server) lookLong(ctx context.Context, pkt []byte, addr *net.UDPAddr) {
-	from := unmapped(addr.AddrPort())
-	start := time.Now()
-	only := -1
-	if !s.keys.gate.open(start) {
-		was, _, known := s.hinted(addr.AddrPort())
-		if !known || was.as != looking {
-			s.lookStray(pkt, addr)
-			return
-		}
+// mayLook says under which key a hello from addr is to be looked at: under any (-1),
+// or, past the budget for strangers' (trialGate), under that of the client who was
+// there, if one was.
+func (s *Server) mayLook(addr *net.UDPAddr, now time.Time) (only int, ok bool) {
+	if s.keys.gate.open(looking, now) {
+		return -1, true
+	}
+	was, _, known := s.hinted(addr.AddrPort())
+	if known {
 		only = was.key.at
 	}
+	return only, known
+}
+
+// lookLong takes a datagram that begins with a long header: part of a
+// handshake flight, or something from a stranger.
+func (s *Server) lookLong(ctx context.Context, pkt []byte, addr *net.UDPAddr, conn packetWire) {
+	from := unmapped(addr.AddrPort())
+	start := time.Now()
+	only, ok := s.mayLook(addr, start)
+	if !ok {
+		s.lookStray(pkt, addr)
+		return
+	}
 	o := s.look.acc.Offer(from, pkt, only)
+	if only < 0 && o.Verdict != mimic.FlightAnswered && o.Verdict != mimic.FlightRepeat {
+		s.keys.gate.spent(looking, start, time.Now())
+	}
 	switch o.Verdict {
 	case mimic.FlightRefused:
 		s.keys.noteRefused(s.cfg, s.keys.list()[o.Key], addr) // a tripwire: logged, not answered
 	case mimic.FlightAnswered:
+		if port, ok := conn.(*portSock); ok {
+			port.confirm(addr) // a flow from there to another port of this host is over
+		}
 		w := worn{key: s.keys.list()[o.Key], as: looking}
 		if o.Path != nil {
 			// The handshake a further path of a session opens with. Nothing comes
@@ -364,6 +381,9 @@ func (s *Server) lookLong(ctx context.Context, pkt []byte, addr *net.UDPAddr) {
 			ss := s.session(o.Path.SID, w)
 			if ss != nil && o.Path.Back {
 				ss.cameBack(o.Path.Path, addr)
+				if o.Path.Other {
+					ss.link.PathMoved(o.Path.Path) // here and not as it moves: what goes behind the hello may have come before it
+				}
 			}
 			_ = s.sendRaw(o.Out, addr)
 			s.asksFor(ss, o.Path.Path, o.Name)
@@ -381,7 +401,6 @@ func (s *Server) lookLong(ctx context.Context, pkt []byte, addr *net.UDPAddr) {
 	case mimic.FlightRepeat:
 		_ = s.sendRaw(o.Out, addr)
 	case mimic.FlightNotOurs:
-		s.keys.gate.spent(time.Since(start), time.Now())
 		if n, due := s.keys.failed.count(time.Now()); due {
 			s.cfg.logf("%d flight(s) were not handshakes of this build, the latest from %v: %v", n, addr, o.Err)
 		}
@@ -482,7 +501,7 @@ func (s *Server) followQUIC(ctx context.Context, name, addr, host string) string
 	var st mimic.SiteQUIC
 	var err error
 	for i := 0; i < lookSiteAsks && ctx.Err() == nil; i++ {
-		if st, err = s.askSiteQUIC(ctx, addr, host); err != nil || !st.Hybrid || st.Retry || st.ConnID < 8 {
+		if st, err = s.askSiteQUIC(ctx, addr, host); err != nil || !st.Hybrid || st.Retry {
 			break
 		}
 		sites = append(sites, st)
@@ -496,8 +515,6 @@ func (s *Server) followQUIC(ctx context.Context, name, addr, host string) string
 		return "acknowledged a QUIC handshake and did not go on with it: it does not serve HTTP/3 for that name. Choose a site that does"
 	case !st.Hybrid:
 		return fmt.Sprintf("does not answer with the post-quantum key exchange this server always answers with (it chose group %#04x): its answer is a kilobyte shorter than this server's. Choose a site that does", st.Group)
-	case st.ConnID < 8:
-		return fmt.Sprintf("uses connection IDs of %d bytes; with fewer than 8 a stranger's address cannot be told for real, and a download through this server stops after its first kilobytes. Choose another site", st.ConnID)
 	case !s.keys.look.SetQUICFlights(name, sites):
 		return "answers QUIC, in a first flight this server cannot follow; its answers keep a shape of their own"
 	default:
@@ -566,8 +583,8 @@ func (s *Server) askSiteQUIC(ctx context.Context, addr, host string) (mimic.Site
 }
 
 // handshakeSegments makes a session over a client's wire of segments as a TLS
-// handshake: the hello in two segments, sent again when no answer has come, and
-// the first segment of the server's answer is all it needs. It returns the
+// handshake: the hello, sent again when no answer has come, and as much of the
+// server's answer as it needs, however the two are cut. It returns the
 // session, upgraded, and how long it took from the first sending. path and
 // within are lookHandshake's. A further path's flow is one of who comes again: the
 // first has been answered, or is about to be.
@@ -580,13 +597,20 @@ func handshakeSegments(wc wireConn, cfg Config, path *crypto.PathJoin, within ti
 	if err != nil {
 		return nil, 0, err
 	}
-	sess, took, err := untilAnswered(wc, within, hello, func() ([][]byte, error) { return hs.Hello(), nil }, hs.Receive)
+	tcp, ok := wc.(streamWire)
+	cfg.hails()
+	sess, took, err := untilAnswered(wc, within, hello, func() ([][]byte, error) { cfg.hails(); return hs.Hello(), nil }, func(seg []byte) (*crypto.Session, error) {
+		if !ok {
+			return hs.Receive(0, seg)
+		}
+		return hs.Receive(tcp.At(), seg)
+	})
 	if err != nil {
 		return nil, 0, err
 	}
 	if fin, err := hs.Finished(); err == nil { // what a client sends on having the answer; the server needs none of it
-		if tcp, ok := wc.(streamWire); ok {
-			tcp.Arrived() // all of the answer, and not the first segment alone
+		if ok {
+			tcp.Arrived() // all of the answer, and not as much as was needed
 		}
 		_, _ = wc.Write(fin)
 	}
@@ -596,7 +620,15 @@ func handshakeSegments(wc wireConn, cfg Config, path *crypto.PathJoin, within ti
 // lookSegment takes a segment that is no data packet of a session here: part
 // of a hello, perhaps, or something from a stranger.
 func (s *Server) lookSegment(ctx context.Context, pkt []byte, addr *net.UDPAddr, f *faketcpServerConn) {
-	o := s.segLook.Offer(f.came(), pkt)
+	start := time.Now()
+	only, ok := s.mayLook(addr, start)
+	if !ok {
+		return // its connection stays in doubt, and a client says it again
+	}
+	o := s.segLook.Offer(f.came(), pkt, only)
+	if only < 0 && o.Verdict != mimic.SegAnswered && o.Verdict != mimic.SegRepeat {
+		s.keys.gate.spent(looking, start, time.Now())
+	}
 	switch o.Verdict {
 	case mimic.SegNotOurs:
 		if n, due := s.keys.failed.count(time.Now()); due {
@@ -614,8 +646,12 @@ func (s *Server) lookSegment(ctx context.Context, pkt []byte, addr *net.UDPAddr,
 		w := worn{key: s.keys.list()[o.Key], as: looking}
 		if o.Path != nil { // a further path of a session opens: as in lookLong
 			s.hint(addr.AddrPort(), w)
+			ss := s.session(o.Path.SID, w)
+			if ss != nil && o.Path.Back {
+				ss.cameBack(o.Path.Path, addr)
+			}
 			_ = f.say(o.Out, addr)
-			s.asksFor(s.session(o.Path.SID, w), o.Path.Path, o.Name)
+			s.asksFor(ss, o.Path.Path, o.Name)
 			return
 		}
 		if o.Session == nil {

@@ -29,7 +29,7 @@ import (
 // their own way of it (link.PathProbes), and each carries its traffic on the best few flows it
 // has (link.Carry), which need not be those the other end uses. A trial that either end takes
 // up is kept; one that neither does is drawn again, as is any flow that has come to carry
-// nothing. A flow in use is never touched.
+// nothing. A flow in use is not touched, but where they are worn, every one (wear.go).
 //
 // The next draw is as likely to be the best of all as any before it was, so the wait before a
 // trial grows with the trials made: first (trialPace), twice that, and so on up to most. When a
@@ -53,12 +53,14 @@ type explorer struct {
 	seen    time.Time                // the last look while traffic crossed: time without any does not count
 	trial   uint8                    // the path on trial, 0 for none
 	began   time.Time                // when its trial began
+	tail    bool                     // what the server had under way by the flow before may still come
 	judged  time.Time                // when both ends had measured it; zero until then
 	next    time.Time                // when the next trial may begin
 	inUse   int                      // flows in use at the last look
 	draws   int                      // trials made since the count last began: what the wait goes by
 	adopted int                      // trials taken up, for the log
 	tried   int                      // trials made, for the log
+	wear    wear
 
 	asked  uint8     // the path that is to go straight to a node, and is not answered yet; 0: none (goStraight)
 	asking *asks     // since when that has been tried
@@ -196,9 +198,9 @@ func (c *Client) explore(l *link.Link, mw *multiWire) {
 	if len(places) < 2 && c.cfg().further == nil {
 		if c.cfg().Transport == "faketcp" && !l.Silent() {
 			for _, st := range l.Paths() {
-				if st.Dead { // the server, or a translator, forgot its flow in a rest, and takes no more of it without a SYN
+				if st.Dead && mw.stateOf(st.ID) == nil { // the server, or a translator, forgot its flow in a rest, and takes no more of it without a SYN
 					l.PathAnew(st.ID)
-					_ = c.drawFlow(l, mw, st.ID, places[0], true)
+					_ = c.drawFlow(l, mw, st.ID, places[0], c.cfg().on(true))
 				}
 			}
 		}
@@ -229,6 +231,9 @@ func (c *Client) explore(l *link.Link, mw *multiWire) {
 	used := func(st link.PathStat) bool {
 		return st.CarriesOut() || st.CarriesIn()
 	}
+	if slices.ContainsFunc(stats, func(st link.PathStat) bool { return used(st) && mw.stateOf(st.ID).tended() }) {
+		return // one flow after another is cut: a trial would show no more than that
+	}
 	inUse, dead := 0, false
 	back, backOn := 1.0, 0.0 // the least loss on the way back among the flows the server sends on, and the packets it is of
 	for _, st := range stats {
@@ -253,6 +258,13 @@ func (c *Client) explore(l *link.Link, mw *multiWire) {
 	e.markDead(stats, used, began)
 
 	if e.trial != 0 {
+		if e.tail {
+			if now.Sub(e.began) > 2*l.HandshakeRTT() {
+				l.PathCame(e.trial)
+				e.tail = false
+			}
+			return
+		}
 		var st link.PathStat
 		for _, x := range stats {
 			if x.ID == e.trial {
@@ -268,6 +280,7 @@ func (c *Client) explore(l *link.Link, mw *multiWire) {
 			c.cfg().logf("path %d: taken up after %v on trial (loss out %s, back %s); %d of %d trials have been", st.ID,
 				now.Sub(e.began).Round(time.Second), pct(st.Loss, st.Known), pct(st.LossIn, st.InKnown), e.adopted, e.tried)
 			e.trial, e.next = 0, now.Add(e.wait())
+			e.wear.takenUp(st.ID, stats, now.Add(e.settle))
 		case st.Judged && st.InJudged && e.judged.IsZero():
 			// Measured each way, as far as this end can tell: its own way by
 			// the server's reports, the way back by what arrived here. The
@@ -287,38 +300,23 @@ func (c *Client) explore(l *link.Link, mw *multiWire) {
 		}
 		return
 	}
+	e.tire(stats, now)
 	draw := slices.DeleteFunc(slices.Clone(places), c.cfg().one)
 	if now.Before(e.next) || len(draw) == 0 {
 		return
 	}
-	// A flow to draw again: one that carries nothing either way, the worst of
-	// them. Failing that, one more flow, while there may be.
-	path, found, worst := uint8(0), false, -1.0
-	for _, st := range stats {
-		one, kept := e.kept[st.ID]
-		if st.ID == 0 || used(st) || (st.DataIn >= 0 && st.DataIn < leftFor) || kept && (!st.Dead || one) {
-			continue
-		}
-		score := 2.0 // not measured: nothing is known in its favour
-		if st.Known && st.InKnown {
-			score = st.Loss + st.LossIn
-		}
-		if score > worst {
-			path, found, worst = st.ID, true, score
-		}
-	}
+	// As many flows as may carry traffic each way -- the two ends need
+	// not use the same -- and the session's first, which is kept whether
+	// it carries or not, and the one on trial.
+	full := len(stats) >= min(2*c.cfg().paths()+2+len(e.kept), crypto.MaxPaths)
+	was, found := e.again(stats, full, func(path uint8) bool { return mw.stateOf(path).tended() })
+	path := was.ID
 	if found {
 		l.PathAnew(path)
-	} else {
-		// As many flows as may carry traffic each way -- the two ends need
-		// not use the same -- and the session's first, which is kept whether
-		// it carries or not, and the one on trial.
-		if len(stats) >= min(2*c.cfg().paths()+2+len(e.kept), crypto.MaxPaths) {
-			return // every flow is in use, and there are as many as there may be
-		}
-		if path, found = l.SparePath(); !found {
-			return
-		}
+	} else if full {
+		return // every flow is in use, and there are as many as there may be
+	} else if path, found = l.SparePath(); !found {
+		return
 	}
 	to := e.draw(draw)
 	if !c.tryFlow(l, mw, path, to, places) {
@@ -331,6 +329,38 @@ func (c *Client) explore(l *link.Link, mw *multiWire) {
 	c.cfg().logf("path %d: a flow to %v on trial", path, to)
 }
 
+// again is a flow to draw again, if there is one: that carries nothing either way, the worst of
+// them. Where there may be no more it may be one in use that is worn (wear), the worst.
+func (e *explorer) again(stats []link.PathStat, full bool, tended func(path uint8) bool) (was link.PathStat, ok bool) {
+	worst := func(may func(link.PathStat) bool) {
+		most := -1.0
+		for _, st := range stats {
+			one, kept := e.kept[st.ID]
+			if st.ID == 0 || !may(st) || kept && (!st.Dead || one) || tended(st.ID) {
+				continue
+			}
+			score := 2.0 // not measured: nothing is known in its favour
+			if st.Known && st.InKnown {
+				score = st.Loss + st.LossIn
+			}
+			if score > most {
+				was, ok, most = st, true, score
+			}
+		}
+	}
+	worst(func(st link.PathStat) bool {
+		return !st.CarriesOut() && !st.CarriesIn() && !(st.DataIn >= 0 && st.DataIn < leftFor)
+	})
+	e.tail = false
+	if w := &e.wear; !ok && full && (w.drawn || w.holds) {
+		worst(func(st link.PathStat) bool { by := waysOf(st); return w.over(0, by[0]) || w.over(1, by[1]) })
+		if e.tail = ok && was.CarriesIn(); ok && (e.tail || was.Active) {
+			e.inUse-- // not lost: let go
+		}
+	}
+	return was, ok
+}
+
 // begin is for a session just made.
 func (e *explorer) begin(l *link.Link, now time.Time) {
 	if e.l == l {
@@ -338,7 +368,7 @@ func (e *explorer) begin(l *link.Link, now time.Time) {
 	}
 	e.l, e.trial, e.inUse, e.draws, e.adopted, e.tried = l, 0, 0, 0, 0, 0
 	e.places, e.dead, e.kept = make(map[uint8]netip.AddrPort), make(map[netip.AddrPort]bool), make(map[uint8]bool)
-	e.next, e.seen = now.Add(e.wait()), time.Time{}
+	e.next, e.seen, e.wear = now.Add(e.wait()), time.Time{}, wear{}
 	e.asked, e.asking = 0, nil
 }
 
@@ -389,11 +419,13 @@ func (c *Client) goStraight(l *link.Link, mw *multiWire, now time.Time) (again t
 	return again
 }
 
-// tryFlow gives path a flow to to. An address this host has no way to takes no
-// trial again.
+// tryFlow gives path a flow to to, and those after it go there as well. An address this
+// host has no way to takes no trial again.
 func (c *Client) tryFlow(l *link.Link, mw *multiWire, path uint8, to netip.AddrPort, places []netip.AddrPort) bool {
 	e := &c.exp
-	if err := c.drawFlow(l, mw, path, to, false); err != nil {
+	cfg := c.cfg().on(false)
+	cfg.Ports = nil
+	if err := c.drawFlow(l, mw, path, to, cfg); err != nil {
 		c.cfg().logf("path %d: a flow to %v: %v", path, to, err)
 		for _, p := range places {
 			e.dead[p] = e.dead[p] || p.Addr() == to.Addr()
@@ -419,6 +451,23 @@ func (c Config) also(server *net.UDPAddr) []netip.AddrPort {
 	})
 }
 
+// ports is Ports, for a server that is reached by its own.
+func (c Config) ports() []uint16 {
+	if c.further != nil {
+		return nil
+	}
+	return c.Ports
+}
+
+// holds is the ways to a server that have a flow each from the start: those, and each of the ports that alone the client goes to.
+func (c Config) holds(server *net.UDPAddr) []netip.AddrPort {
+	at := c.also(server)
+	for _, port := range c.ports() {
+		at = append(at, netip.AddrPortFrom(placeAt(server).Addr(), port))
+	}
+	return at
+}
+
 // holdEach opens a flow to each further way to the server that has none, unless
 // one to it has died; and lets go those by nodes that are a way no longer.
 func (c *Client) holdEach(l *link.Link, mw *multiWire, places []netip.AddrPort) {
@@ -426,13 +475,17 @@ func (c *Client) holdEach(l *link.Link, mw *multiWire, places []netip.AddrPort) 
 	c.mu.Lock()
 	began := c.began
 	c.mu.Unlock()
-	also := slices.DeleteFunc(c.cfg().also(c.currentServer()), func(a netip.AddrPort) bool { return a == began })
+	server := c.currentServer()
+	own := placeAt(server).Addr()
+	also := slices.DeleteFunc(c.cfg().holds(server), func(a netip.AddrPort) bool { return a == began })
 	maps.DeleteFunc(e.kept, func(p uint8, one bool) bool { return one && !slices.Contains(also, e.places[p]) })
 	for _, a := range also {
 		at := slices.DeleteFunc(slices.Clone(places), func(p netip.AddrPort) bool {
 			return p.Addr() != a.Addr() || a.Port() != 0 && p != a || e.dead[p]
 		})
-		if len(at) == 0 || slices.ContainsFunc(slices.Collect(maps.Keys(e.kept)), func(p uint8) bool { return e.places[p].Addr() == a.Addr() }) {
+		if len(at) == 0 || slices.ContainsFunc(slices.Collect(maps.Keys(e.kept)), func(p uint8) bool {
+			return e.places[p].Addr() == a.Addr() && (a.Port() == 0 || a.Addr() != own || e.places[p] == a)
+		}) {
 			continue
 		}
 		path, ok := l.SparePath()
@@ -462,6 +515,9 @@ func (e *explorer) lost(l *link.Link) (path uint8, ok bool) {
 // places is where a flow to server may go: any of its ports, at any of its
 // addresses, and what forwards to it.
 func (c Config) places(server *net.UDPAddr, ports []uint16) []netip.AddrPort {
+	if own := c.ports(); own != nil {
+		ports = own
+	}
 	var out []netip.AddrPort
 	at := c.also(server)
 	if c.further == nil {
@@ -548,14 +604,13 @@ func pct(loss float64, known bool) string {
 	return fmt.Sprintf("%.1f %%", 100*loss)
 }
 
-// drawFlow gives a path a new flow to one of the server's places, under TCP
-// headers or, where the transport is auto, not. The server learns it from the
-// first packet that authenticates on it.
-func (c *Client) drawFlow(l *link.Link, mw *multiWire, path uint8, to netip.AddrPort, underTCP bool) error {
-	cfg := c.cfg().on(underTCP)
+// drawFlow gives a path a new flow to one of the server's places, by cfg. The server
+// learns it from the first packet that authenticates on it, and measures it from the beginning.
+func (c *Client) drawFlow(l *link.Link, mw *multiWire, path uint8, to netip.AddrPort, cfg Config) error {
 	c.mu.Lock()
-	cfg.server, cfg.nth = placeAt(c.servers[c.serverIdx]), c.nth
+	cfg.server, cfg.nth, cfg.from = placeAt(c.servers[c.serverIdx]), c.nth, c.wayOut
 	c.mu.Unlock()
+	cfg.kind, cfg.other = cfg.kindTo(to.Addr(), cfg.from), true
 	w, err := cfg.openFlow(net.UDPAddrFromAddrPort(to), l, path, c.cfg().obf)
 	if err != nil {
 		l.FreePath(path)
@@ -565,6 +620,10 @@ func (c *Client) drawFlow(l *link.Link, mw *multiWire, path uint8, to netip.Addr
 		return net.ErrClosed
 	}
 	l.OpenPath(path)
+	if f := mw.stateOf(path); f != nil {
+		f.begins(mw, nil)
+		return nil
+	}
 	_, err = mw.Write(l.KeepaliveOn(path))
 	return err
 }

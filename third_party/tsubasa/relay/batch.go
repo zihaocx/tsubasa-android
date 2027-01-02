@@ -67,6 +67,16 @@ func newBatchWriter(w packetWire, j *joins) *batchWriter {
 	return &batchWriter{system: s, joins: j}
 }
 
+// by has what is joined go by what j says from here on.
+func (b *batchWriter) by(j *joins) {
+	b.joins = j
+	for _, w := range b.per {
+		if w != nil {
+			w.by(j)
+		}
+	}
+}
+
 // write sends bufs[i] to addrs[i], all of them unless the socket fails; what is
 // under TCP headers as a stack would if joined says that the peers read that
 // (crypto.Cap312). addrs nil: to where the socket is connected.

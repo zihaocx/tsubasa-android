@@ -34,8 +34,11 @@
 package conf
 
 import (
+	"errors"
 	"fmt"
+	"maps"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -65,7 +68,8 @@ func ParseFile(path string) (*Doc, error) {
 	return d, nil
 }
 
-// Parse parses config bytes.
+// Parse parses config bytes. What is wrong it says by the line and not by what is on it: that may be a password,
+// or of a file that is no configuration, and whoever is told may be on another machine.
 func Parse(b []byte) (*Doc, error) {
 	d := &Doc{vals: map[string][]string{}, array: map[string]bool{}}
 	section := ""
@@ -79,24 +83,24 @@ func Parse(b []byte) (*Doc, error) {
 		}
 		if strings.HasPrefix(line, "[") {
 			if !strings.HasSuffix(line, "]") {
-				return nil, fmt.Errorf("line %d: malformed table header %q", n+1, line)
+				return nil, fmt.Errorf("line %d: a table header without its ]", n+1)
 			}
 			section = strings.TrimSpace(line[1 : len(line)-1])
 			if !ValidName(section) {
-				return nil, fmt.Errorf("line %d: invalid table header %q", n+1, section)
+				return nil, fmt.Errorf("line %d: invalid table header", n+1)
 			}
 			continue
 		}
 		eq := strings.IndexByte(line, '=')
 		if eq < 0 {
-			return nil, fmt.Errorf("line %d: expected key = value, got %q", n+1, line)
+			return nil, fmt.Errorf("line %d: expected key = value", n+1)
 		}
 		key := strings.TrimSpace(line[:eq])
 		if len(key) > 2 && key[0] == '"' && key[len(key)-1] == '"' {
 			key = key[1 : len(key)-1]
 		}
 		if !ValidName(key) {
-			return nil, fmt.Errorf("line %d: invalid key %q", n+1, key)
+			return nil, fmt.Errorf("line %d: invalid key", n+1)
 		}
 		full := key
 		if section != "" {
@@ -257,7 +261,7 @@ func parseAtom(s string) (string, error) {
 	}
 	if s[0] != '"' {
 		if strings.ContainsAny(s, `"[]`) {
-			return "", fmt.Errorf("unexpected quote in value %q", s)
+			return "", errors.New("unexpected quote in a value")
 		}
 		return s, nil
 	}
@@ -290,6 +294,24 @@ func (d *Doc) IsArray(key string) bool { return d.array[key] }
 
 // Keys returns every key seen, in first-seen order (for unknown-key warnings).
 func (d *Doc) Keys() []string { return append([]string(nil), d.order...) }
+
+// With is d with other values for some of its keys. One that is given none is taken out.
+func (d *Doc) With(vals map[string][]string) *Doc {
+	out := &Doc{maps.Clone(d.vals), maps.Clone(d.array), slices.Clone(d.order)}
+	for key, v := range vals {
+		if v != nil {
+			if !d.Has(key) {
+				out.order = append(out.order, key)
+			}
+			out.vals[key] = v
+			continue
+		}
+		delete(out.vals, key)
+		delete(out.array, key)
+		out.order = slices.DeleteFunc(out.order, func(k string) bool { return k == key })
+	}
+	return out
+}
 
 // Str returns the string value of key, or def if unset.
 func (d *Doc) Str(key, def string) string {

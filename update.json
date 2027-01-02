@@ -1,8 +1,8 @@
 {
-  "versionName": "1.0.21",
-  "versionCode": 31050,
-  "coreVersion": "313.71",
-  "apkUrl": "https://github.com/zihaocx/tsubasa-android/releases/download/v1.0.21/Tsubasa-1.0.21-arm64-release.apk",
-  "sha256": "b0e337969845a8614f94bffe8687421869f248b3e3b058b3882c9a8358654ba5",
-  "notes": "客户端图标更新为最新翅膀图标：自适应启动图标支持浅色/深色背景与 Android 13 单色图标，通知图标、快捷磁贴和品牌 logo 同步更新。"
+  "versionName": "1.0.22",
+  "versionCode": 31051,
+  "coreVersion": "314.75",
+  "apkUrl": "https://github.com/zihaocx/tsubasa-android/releases/download/v1.0.22/Tsubasa-1.0.22-arm64-release.apk",
+  "sha256": "a85a5ad43189dfff18f484ee83bf2a30fb9083ea29e055de27c64b65da500d4b",
+  "notes": "核心升级 tsubasa 314.75：包含 314.03 安全修复、困难网络多端口/会话恢复、fake-TCP 上传性能改进、多客户端公平和 CPU 优化；服务端脚本同步 314.75。"
 }

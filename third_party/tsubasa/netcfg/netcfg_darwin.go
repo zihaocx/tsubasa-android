@@ -5,13 +5,17 @@
 package netcfg
 
 import (
+	"cmp"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"net"
 	"net/netip"
 	"os"
 	"path/filepath"
+	"sync"
 
 	"golang.org/x/sys/unix"
 )
@@ -80,8 +84,14 @@ func SetupGateway(string, TunDevice, []uint16) (func(), error) {
 // what networksetup sets does.
 const dnsJournal = "/var/db/tsubasa/dns.json"
 
+// asks is who the services are held to by this run.
+var asks struct {
+	sync.Mutex
+	stop func()
+}
+
 // SetupDNS makes servers the resolvers of every network service that is on,
-// with networksetup(8), and returns a func that gives each service back what
+// with networksetup(8), and holds them to that. It returns a func that gives each service back what
 // it had. A run that is killed leaves its resolvers set, and the journal of
 // what was there before: the next run puts that back when it stops.
 func SetupDNS(tunName string, servers []netip.Addr) (func(), error) {
@@ -94,50 +104,119 @@ func SetupDNS(tunName string, servers []netip.Addr) (func(), error) {
 	if err := validateDNSServers(servers); err != nil {
 		return nil, err
 	}
-	had := map[string][]string{}
-	if b, err := os.ReadFile(dnsJournal); err != nil || json.Unmarshal(b, &had) != nil || len(had) == 0 {
-		list, err := run("networksetup", "-listallnetworkservices")
-		if err != nil {
-			return nil, err
-		}
-		for _, s := range macServices(list) {
-			if out, err := run("networksetup", "-getdnsservers", s); err == nil {
-				had[s] = macDNSServers(out)
-			}
-		}
-		if len(had) == 0 {
-			return nil, errors.New("netcfg: networksetup lists no network service to give resolvers to")
+	asks.Lock()
+	defer asks.Unlock()
+	if asks.stop != nil { // in the place of those before, with no moment without
+		asks.stop()
+		asks.stop = nil
+	}
+	m := &macDNS{run: run, had: map[string][]string{}, now: func() []string {
+		b, _ := os.ReadFile(resolvConf)
+		return nameservers(string(b))
+	}, keep: func(had map[string][]string) {
+		if had == nil {
+			_ = os.Remove(dnsJournal)
+			return
 		}
 		b, _ := json.Marshal(had)
-		if err := os.MkdirAll(filepath.Dir(dnsJournal), 0o755); err != nil {
-			return nil, err
+		if err := cmp.Or(os.MkdirAll(filepath.Dir(dnsJournal), 0o755), os.WriteFile(dnsJournal, b, 0o600)); err != nil {
+			log.Printf("netcfg: if this run is killed the network services keep its resolvers: %v", err)
 		}
-		if err := os.WriteFile(dnsJournal, b, 0o600); err != nil {
-			return nil, err
+	}}
+	if b, err := os.ReadFile(dnsJournal); err == nil {
+		_ = json.Unmarshal(b, &m.had)
+	}
+	for _, s := range servers {
+		m.ours = append(m.ours, s.String())
+	}
+	if _, err := m.take(); err != nil {
+		m.back()
+		return nil, err
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	over := make(chan struct{})
+	news := Changes(ctx)
+	written := changes(ctx, func(changed func()) (func(context.Context), error) {
+		return hearDirectory(filepath.Dir(resolvConf), changed)
+	})
+	either := make(chan struct{}, 1)
+	go func() {
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-news:
+			case <-written:
+			}
+			select {
+			case either <- struct{}{}:
+			default:
+			}
+		}
+	}()
+	go func() { defer close(over); m.hold(ctx, either) }()
+	stop := sync.OnceFunc(func() { cancel(); <-over })
+	asks.stop = stop
+	return func() {
+		stop()
+		m.back()
+	}, nil
+}
+
+// resolvConf is where the system writes whom it asks, for programs that read that.
+const resolvConf = "/var/run/resolv.conf"
+
+// hearDirectory hears of each file that is made in the directory dir, or takes another's place there, as the system writes
+// its resolvers.
+func hearDirectory(dir string, changed func()) (func(context.Context), error) {
+	var fds []int
+	end := func() {
+		for _, fd := range fds {
+			_ = unix.Close(fd)
 		}
 	}
-	set := func(service string, to []string) error {
-		if len(to) == 0 {
-			to = []string{"Empty"} // none of its own: its network's
+	kq, err := unix.Kqueue()
+	if err != nil {
+		return nil, err
+	}
+	fds = append(fds, kq)
+	d, err := unix.Open(dir, unix.O_RDONLY|unix.O_CLOEXEC, 0)
+	if err != nil {
+		end()
+		return nil, err
+	}
+	fds = append(fds, d)
+	var over [2]int
+	if err := unix.Pipe(over[:]); err != nil {
+		end()
+		return nil, err
+	}
+	fds = append(fds, over[0])
+	for _, fd := range []int{kq, over[0], over[1]} {
+		unix.CloseOnExec(fd)
+	}
+	var these [2]unix.Kevent_t
+	unix.SetKevent(&these[0], d, unix.EVFILT_VNODE, unix.EV_ADD|unix.EV_CLEAR)
+	these[0].Fflags = unix.NOTE_WRITE
+	unix.SetKevent(&these[1], over[0], unix.EVFILT_READ, unix.EV_ADD)
+	if _, err := unix.Kevent(kq, these[:], nil, nil); err != nil {
+		end()
+		_ = unix.Close(over[1])
+		return nil, err
+	}
+	return func(ctx context.Context) {
+		defer end()
+		context.AfterFunc(ctx, func() { _ = unix.Close(over[1]) }) // which over[0] hears
+		for {
+			var got [2]unix.Kevent_t
+			switch _, err := unix.Kevent(kq, nil, got[:], nil); {
+			case ctx.Err() != nil:
+				return
+			case err == nil:
+				changed()
+			case err != unix.EINTR:
+				return
+			}
 		}
-		_, err := run("networksetup", append([]string{"-setdnsservers", service}, to...)...)
-		return err
-	}
-	revert := func() {
-		for s, old := range had {
-			_ = set(s, old)
-		}
-		_ = os.Remove(dnsJournal)
-	}
-	ours := make([]string, len(servers))
-	for i, s := range servers {
-		ours[i] = s.String()
-	}
-	for s := range had {
-		if err := set(s, ours); err != nil {
-			revert()
-			return nil, err
-		}
-	}
-	return revert, nil
+	}, nil
 }

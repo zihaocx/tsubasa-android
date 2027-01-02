@@ -108,6 +108,8 @@ type Estimator struct {
 	own               struct{ sent, recv float64 }
 	ownFated, ownLost float64 // of those packets, all that were judged, and lost
 	since             [Marks]struct{ sent, recv float64 }
+
+	lends credit // to the path's flow (Lend)
 }
 
 // Marks is how many moments an Estimator counts its loss from (Mark,
@@ -220,6 +222,11 @@ type sendInfo struct {
 	bytes uint16
 	kind  sendKind
 	told  bool // a report has named it: another measures no round trip by it
+}
+
+type credit struct {
+	from uint64 // the counter that it begins with
+	n    int
 }
 
 type sendKind uint8
@@ -344,7 +351,7 @@ func (e *Estimator) OnSend(ctr uint64, bytes int, now time.Time, kind Kind, asks
 		e.tags[int(t.n)&(len(e.tags)-1)] = t
 	}
 	if phase == crPhase {
-		r.cr.sent += float64(bytes)
+		r.cr.last = ctr
 	}
 	if !filler {
 		// A filler takes none of the path's window: an end that only
@@ -424,6 +431,32 @@ func (e *Estimator) sentAt(ctr uint64) *sendInfo {
 	return nil
 }
 
+// Outstanding is at how many moments something went that the far end answers at once, and no report has passed, from the packet with
+// counter from on, most at the most, and when the first of those was and the last. What goes in one moment is lost in one.
+func (e *Estimator) Outstanding(from uint64, most int) (n int, first, last time.Time) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.haveLast {
+		from = max(from, e.last.Ctr+1)
+	}
+	if ring := uint64(len(e.sent)); e.newest >= ring {
+		from = max(from, e.newest-ring+1)
+	}
+	for ctr := from; ctr <= e.newest && n < most; ctr++ {
+		if si := e.sentAt(ctr); si != nil && si.kind == asked {
+			if at := e.epoch.Add(si.at); n == 0 || at.Sub(last) >= moment {
+				if n++; n == 1 {
+					first = at
+				}
+				last = at
+			}
+		}
+	}
+	return n, first, last
+}
+
+const moment = 5 * time.Millisecond
+
 // maxHold is the longest a report can say that it was held, 71 minutes. One held for longer, in
 // a session at rest, had what was over taken for the path's round trip.
 const maxHold = math.MaxUint32 * time.Microsecond
@@ -485,7 +518,6 @@ func (e *Estimator) OnAck(a Ack, now time.Time) Sample {
 			}
 			rs.out = least + sample.Queue
 			rs.queue = sample.Queue
-			r.crRTT(rs.out)
 		}
 		si.told = true
 	}
@@ -495,6 +527,9 @@ func (e *Estimator) OnAck(a Ack, now time.Time) Sample {
 		// known, so it says nothing about rate or loss -- and the counts are
 		// unsigned: their differences would wrap.
 		return sample
+	}
+	if rs.out > 0 {
+		r.crReport(rs.out, a.Bytes, a.RecvAt)
 	}
 	if si != nil {
 		if g := e.tagOf(si.tag); g != nil {
@@ -675,6 +710,8 @@ func (e *Estimator) span(a Ack) (own float64, tooLong uint64) {
 			r.crFate(in, k.bytes-in)
 		}
 	}
+	r.cr.told = a.Ctr
+	r.crJudge()
 	return own, tooLong
 }
 
@@ -837,6 +874,7 @@ type Tally struct {
 	at                 time.Time
 	lastSent, lastRecv uint64
 	have               bool
+	gap                float64 // how many were missing when the last came
 }
 
 // Add takes the totals as they are now. What was counted before is aged in
@@ -848,12 +886,24 @@ func (t *Tally) Add(sent, recv uint64, now time.Time) {
 		t.recv *= decay
 		t.at = now
 	}
-	if t.have && sent >= t.lastSent && recv >= t.lastRecv {
-		t.sent += float64(sent - t.lastSent)
-		t.recv += float64(recv - t.lastRecv)
-		t.counted += float64(sent - t.lastSent)
+	if t.gap = 0; t.have && sent >= t.lastSent && recv >= t.lastRecv {
+		of, came := float64(sent-t.lastSent), float64(recv-t.lastRecv)
+		t.sent += of
+		t.recv += came
+		t.counted += of
+		t.gap = max(of-came, 0)
 	}
 	t.lastSent, t.lastRecv, t.have = sent, recv, true
+}
+
+// Skip is for a path that has another flow: what went last on the one before may have met with its end, which is no loss of
+// the path's. It reports whether something was missing when the last packet came, which may have been the first of the next.
+func (t *Tally) Skip() (missing bool) {
+	missing = t.gap > 0
+	t.sent -= t.gap
+	t.counted -= t.gap
+	t.gap, t.have = 0, false
+	return missing
 }
 
 // Loss is the fraction that did not arrive, and how many packets that rests

@@ -113,8 +113,7 @@ func (ring *Ring) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if last == after && r.URL.Query().Has("wait") {
 		_ = http.NewResponseController(w).SetWriteDeadline(time.Time{}) // it may be long
 		select {
-		case <-r.Context().Done():
-			return
+		case <-r.Context().Done(): // none came in the time there was
 		case <-next:
 		}
 		lines, last = ring.After(after)
